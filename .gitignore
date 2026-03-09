@@ -1,0 +1,34 @@
+# macOS
+.DS_Store
+
+# Node
+node_modules/
+.next/
+dist/
+coverage/
+*.log
+
+# Env files
+.env
+.env.*
+!.env.example
+!.env.local.example
+!apps/mobile/.env.local
+!apps/mobile/.env.prod
+
+# IDE
+.idea/
+.vscode/
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+apps/mobile/android/local.properties
+apps/back/uploads/
+
+# Generated caches
+.turbo/
+tmp/

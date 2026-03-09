@@ -1,0 +1,284 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  TEACHER
+  REVIEWER
+}
+
+enum ExamStatus {
+  DRAFT
+  PUBLISHED
+  CLOSED
+  ARCHIVED
+}
+
+enum ExamSheetStatus {
+  GENERATED
+  UPLOADED
+  PROCESSING
+  NEEDS_REVIEW
+  GRADED
+  REVIEWED
+  FAILED
+}
+
+enum ScanStatus {
+  UPLOADED
+  PROCESSING
+  NEEDS_REVIEW
+  REVIEWED
+  GRADED
+  FAILED
+}
+
+enum AnswerOption {
+  A
+  B
+  C
+  D
+  E
+}
+
+enum ScanAnswerStatus {
+  DETECTED
+  BLANK
+  MULTIPLE
+  AMBIGUOUS
+}
+
+enum ReviewActionType {
+  SHEET_FLAGGED
+  ANSWER_OVERRIDE
+  ANSWER_CONFIRMED
+  GRADE_RECALCULATED
+  GRADE_CONFIRMED
+  SCAN_ACCEPTED
+  SCAN_REJECTED
+  NOTE_ADDED
+}
+
+model User {
+  id             String         @id @default(cuid())
+  organizationId String
+  email          String         @unique
+  fullName       String
+  passwordHash   String
+  role           UserRole       @default(TEACHER)
+  isActive       Boolean        @default(true)
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  examsCreated   Exam[]         @relation("ExamCreatedBy")
+  scansUploaded  Scan[]         @relation("ScanUploadedBy")
+  reviewActions  ReviewAction[] @relation("ReviewActionPerformedBy")
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([organizationId])
+}
+
+model Organization {
+  id        String    @id @default(cuid())
+  name      String
+  slug      String    @unique
+  users     User[]
+  courses   Course[]
+  students  Student[]
+  exams     Exam[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Course {
+  id             String       @id @default(cuid())
+  organizationId String
+  name           String
+  code           String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  students       Student[]
+  exams          Exam[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, code])
+  @@index([organizationId])
+}
+
+model Student {
+  id             String       @id @default(cuid())
+  organizationId String
+  courseId       String?
+  studentCode    String
+  firstName      String
+  lastName       String?
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  course         Course?      @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  examSheets     ExamSheet[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, studentCode])
+  @@index([courseId])
+  @@index([organizationId])
+}
+
+model Exam {
+  id              String         @id @default(cuid())
+  organizationId  String
+  courseId        String
+  createdByUserId String
+  title           String
+  questionCount   Int
+  optionCount     Int
+  status          ExamStatus     @default(DRAFT)
+  publishedAt     DateTime?
+  organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  course          Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdByUser   User           @relation("ExamCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  answerKey       ExamAnswerKey?
+  examSheets      ExamSheet[]
+  scans           Scan[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([organizationId])
+  @@index([courseId])
+  @@index([createdByUserId])
+  @@index([status])
+}
+
+model ExamAnswerKey {
+  id        String   @id @default(cuid())
+  examId    String   @unique
+  version   Int      @default(1)
+  answers   Json
+  exam      Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ExamSheet {
+  id              String          @id @default(cuid())
+  examId          String
+  studentId       String
+  uniquePrintCode String          @unique
+  status          ExamSheetStatus @default(GENERATED)
+  pdfUrl          String?
+  uploadedAt      DateTime?
+  processedAt     DateTime?
+  exam            Exam            @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student         Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  scans           Scan[]
+  grade           Grade?
+  reviewActions   ReviewAction[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@unique([examId, studentId])
+  @@index([examId])
+  @@index([studentId])
+  @@index([status])
+}
+
+model Scan {
+  id                String         @id @default(cuid())
+  examId            String
+  examSheetId       String?
+  clientScanId      String?        @unique
+  scannedByUserId   String?
+  status            ScanStatus     @default(UPLOADED)
+  imageUrl          String?
+  originalFileName  String?
+  originalMimeType  String?
+  fileSizeBytes     Int?
+  deviceInfo        String?
+  correctedImageUrl String?
+  confidence        Float?
+  scannedAt         DateTime?
+  processedAt       DateTime?
+  exam              Exam           @relation(fields: [examId], references: [id], onDelete: Cascade)
+  examSheet         ExamSheet?     @relation(fields: [examSheetId], references: [id], onDelete: SetNull)
+  scannedByUser     User?          @relation("ScanUploadedBy", fields: [scannedByUserId], references: [id], onDelete: SetNull)
+  scanAnswers       ScanAnswer[]
+  gradeBasisFor     Grade[]        @relation("GradeBasedOnScan")
+  reviewActions     ReviewAction[]
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  @@index([examId])
+  @@index([examSheetId])
+  @@index([scannedByUserId])
+  @@index([status])
+}
+
+model ScanAnswer {
+  id             String           @id @default(cuid())
+  scanId         String
+  questionNumber Int
+  markedOption   AnswerOption?
+  status         ScanAnswerStatus @default(DETECTED)
+  confidence     Float?
+  scan           Scan             @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@unique([scanId, questionNumber])
+  @@index([questionNumber])
+  @@index([status])
+}
+
+model Grade {
+  id             String         @id @default(cuid())
+  examSheetId    String         @unique
+  basedOnScanId  String?
+  score          Decimal        @db.Decimal(8, 2)
+  maxScore       Decimal        @db.Decimal(8, 2)
+  correctCount   Int
+  incorrectCount Int
+  blankCount     Int
+  finalAnswers   Json
+  requiresReview Boolean        @default(false)
+  isFinal        Boolean        @default(false)
+  gradedAt       DateTime       @default(now())
+  reviewedAt     DateTime?
+  examSheet      ExamSheet      @relation(fields: [examSheetId], references: [id], onDelete: Cascade)
+  basedOnScan    Scan?          @relation("GradeBasedOnScan", fields: [basedOnScanId], references: [id], onDelete: SetNull)
+  reviewActions  ReviewAction[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([basedOnScanId])
+  @@index([requiresReview])
+  @@index([isFinal])
+}
+
+model ReviewAction {
+  id                String           @id @default(cuid())
+  examSheetId       String
+  performedByUserId String
+  gradeId           String?
+  scanId            String?
+  questionNumber    Int?
+  actionType        ReviewActionType
+  notes             String?
+  previousValue     Json?
+  newValue          Json?
+  examSheet         ExamSheet        @relation(fields: [examSheetId], references: [id], onDelete: Cascade)
+  performedByUser   User             @relation("ReviewActionPerformedBy", fields: [performedByUserId], references: [id], onDelete: Restrict)
+  grade             Grade?           @relation(fields: [gradeId], references: [id], onDelete: SetNull)
+  scan              Scan?            @relation(fields: [scanId], references: [id], onDelete: SetNull)
+  createdAt         DateTime         @default(now())
+
+  @@index([examSheetId, createdAt])
+  @@index([performedByUserId])
+  @@index([gradeId])
+  @@index([scanId])
+  @@index([actionType])
+}

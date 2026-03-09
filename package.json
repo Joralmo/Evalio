@@ -1,0 +1,38 @@
+{
+  "name": "evalio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Monorepo de Evalio.",
+  "packageManager": "pnpm@10.28.2",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "setup": "pnpm run setup:front && pnpm run setup:back && pnpm run setup:mobile",
+    "setup:front": "pnpm --dir apps/front install",
+    "setup:back": "pnpm --dir apps/back install",
+    "setup:mobile": "flutter pub get --directory apps/mobile",
+    "dev:front": "pnpm --dir apps/front run dev",
+    "dev:back": "pnpm --dir apps/back run start:dev",
+    "dev": "concurrently -k -n front,back -c cyan,green \"pnpm run dev:front\" \"pnpm run dev:back\"",
+    "build": "pnpm run build:front && pnpm run build:back",
+    "build:front": "pnpm --dir apps/front run build",
+    "build:back": "pnpm --dir apps/back run build",
+    "lint": "pnpm run lint:front && pnpm run lint:back",
+    "lint:front": "pnpm --dir apps/front run lint",
+    "lint:back": "pnpm --dir apps/back run lint",
+    "mobile:get": "flutter pub get --directory apps/mobile",
+    "mobile:run": "sh -c 'flutter run --project-dir apps/mobile --dart-define-from-file=apps/mobile/.env.${MOBILE_ENV:-local}'",
+    "mobile:apk": "sh -c 'flutter build apk --project-dir apps/mobile --dart-define-from-file=apps/mobile/.env.${MOBILE_ENV:-local}'",
+    "mobile:aab": "sh -c 'flutter build appbundle --project-dir apps/mobile --dart-define-from-file=apps/mobile/.env.${MOBILE_ENV:-local}'",
+    "prisma:generate": "pnpm --dir apps/back run prisma:generate",
+    "prisma:migrate": "pnpm --dir apps/back run prisma:migrate",
+    "prisma:studio": "pnpm --dir apps/back run prisma:studio"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "dependencies": {
+    "xlsx": "^0.18.5"
+  }
+}
