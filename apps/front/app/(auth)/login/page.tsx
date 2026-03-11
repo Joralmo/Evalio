@@ -57,7 +57,7 @@ export default async function LoginPage() {
           </div>
 
           <div className="mt-10 rounded-3xl border border-white/10 bg-black/10 p-5 text-sm text-slate-200">
-            <p className="font-semibold text-white">Flujo del MVP</p>
+            <p className="font-semibold text-white">Cómo funciona</p>
             <p className="mt-2 leading-6">
               Crear un examen, asociar estudiantes, generar hojas, capturar
               desde el celular y revisar los resultados desde el panel.

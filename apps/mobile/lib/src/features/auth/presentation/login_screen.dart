@@ -1,17 +1,14 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/config/app_config.dart';
 import '../application/auth_controller.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
     required this.authController,
-    required this.config,
     super.key,
   });
 
   final AuthController authController;
-  final AppConfig config;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -74,7 +71,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 24),
                       Text(
-                        'Evalio Mobile',
+                        'Evalio',
                         style: theme.textTheme.headlineSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                           color: const Color(0xFF0F172A),
@@ -176,42 +173,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                 widget.authController.isBusy
                                     ? 'Ingresando...'
                                     : 'Entrar a Evalio',
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Entorno',
-                              style: theme.textTheme.labelLarge?.copyWith(
-                                color: const Color(0xFF475569),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              widget.config.environmentLabel,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: const Color(0xFF0F172A),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              widget.config.apiBaseUrl,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: const Color(0xFF64748B),
                               ),
                             ),
                           ],

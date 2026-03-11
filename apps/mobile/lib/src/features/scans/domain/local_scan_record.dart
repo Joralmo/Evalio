@@ -31,7 +31,7 @@ extension LocalScanStatusX on LocalScanStatus {
   String get label {
     switch (this) {
       case LocalScanStatus.pending:
-        return 'Pendiente';
+        return 'Listo para enviar';
       case LocalScanStatus.uploaded:
         return 'Subido';
       case LocalScanStatus.processing:
@@ -118,6 +118,7 @@ class LocalScanRecord {
     required this.attemptCount,
     required this.captureMethod,
     required this.isNormalized,
+    this.localOmrResult,
     this.remoteScanId,
     this.syncedAt,
     this.lastError,
@@ -142,6 +143,11 @@ class LocalScanRecord {
             LocalScanCaptureMethod.manualCamera.value,
       ),
       isNormalized: json['isNormalized'] as bool? ?? false,
+      localOmrResult: json['localOmrResult'] is Map<String, dynamic>
+          ? LocalOmrResult.fromJson(
+              json['localOmrResult'] as Map<String, dynamic>,
+            )
+          : null,
       remoteScanId: json['remoteScanId'] as String?,
       syncedAt: json['syncedAt'] as String?,
       lastError: json['lastError'] as String?,
@@ -160,6 +166,7 @@ class LocalScanRecord {
   final int attemptCount;
   final LocalScanCaptureMethod captureMethod;
   final bool isNormalized;
+  final LocalOmrResult? localOmrResult;
   final String? remoteScanId;
   final String? syncedAt;
   final String? lastError;
@@ -178,6 +185,7 @@ class LocalScanRecord {
       'attemptCount': attemptCount,
       'captureMethod': captureMethod.value,
       'isNormalized': isNormalized,
+      'localOmrResult': localOmrResult?.toJson(),
       'remoteScanId': remoteScanId,
       'syncedAt': syncedAt,
       'lastError': lastError,
@@ -197,12 +205,14 @@ class LocalScanRecord {
     int? attemptCount,
     LocalScanCaptureMethod? captureMethod,
     bool? isNormalized,
+    LocalOmrResult? localOmrResult,
     String? remoteScanId,
     String? syncedAt,
     String? lastError,
     bool clearRemoteScanId = false,
     bool clearSyncedAt = false,
     bool clearLastError = false,
+    bool clearLocalOmrResult = false,
   }) {
     return LocalScanRecord(
       id: id ?? this.id,
@@ -217,11 +227,211 @@ class LocalScanRecord {
       attemptCount: attemptCount ?? this.attemptCount,
       captureMethod: captureMethod ?? this.captureMethod,
       isNormalized: isNormalized ?? this.isNormalized,
+      localOmrResult: clearLocalOmrResult
+          ? null
+          : (localOmrResult ?? this.localOmrResult),
       remoteScanId: clearRemoteScanId
           ? null
           : (remoteScanId ?? this.remoteScanId),
       syncedAt: clearSyncedAt ? null : (syncedAt ?? this.syncedAt),
       lastError: clearLastError ? null : (lastError ?? this.lastError),
     );
+  }
+}
+
+class LocalOmrResult {
+  const LocalOmrResult({
+    required this.totalQuestions,
+    required this.processingVersion,
+    required this.processedAt,
+    required this.detectedCount,
+    required this.blankCount,
+    required this.ambiguousCount,
+    required this.multipleCount,
+    required this.requiresManualReview,
+    required this.isReliableForGrading,
+    required this.reviewReasons,
+    required this.answers,
+    required this.overlayMarks,
+    required this.identityConfidence,
+    this.score,
+    this.maxScore,
+    this.correctCount,
+    this.incorrectCount,
+    this.recognizedSheetCode,
+    this.recognizedExamSheetId,
+    this.recognizedStudentCode,
+    this.recognizedStudentName,
+    this.failureMessage,
+  });
+
+  factory LocalOmrResult.fromJson(Map<String, dynamic> json) {
+    final rawAnswers = json['answers'];
+    final rawReviewReasons = json['reviewReasons'];
+
+    return LocalOmrResult(
+      processingVersion: json['processingVersion'] as String? ?? '',
+      totalQuestions: json['totalQuestions'] as int? ?? 0,
+      processedAt: json['processedAt'] as String? ?? '',
+      detectedCount: json['detectedCount'] as int? ?? 0,
+      blankCount: json['blankCount'] as int? ?? 0,
+      ambiguousCount: json['ambiguousCount'] as int? ?? 0,
+      multipleCount: json['multipleCount'] as int? ?? 0,
+      requiresManualReview: json['requiresManualReview'] as bool? ?? false,
+      isReliableForGrading: json['isReliableForGrading'] as bool? ?? false,
+      reviewReasons: rawReviewReasons is List
+          ? rawReviewReasons.whereType<String>().toList()
+          : const <String>[],
+      answers: rawAnswers is List
+          ? rawAnswers
+                .whereType<Map<String, dynamic>>()
+                .map(LocalOmrAnswer.fromJson)
+                .toList()
+          : const <LocalOmrAnswer>[],
+      overlayMarks: json['overlayMarks'] is List
+          ? (json['overlayMarks'] as List)
+                .whereType<Map<String, dynamic>>()
+                .map(LocalOmrOverlayMark.fromJson)
+                .toList()
+          : const <LocalOmrOverlayMark>[],
+      score: (json['score'] as num?)?.toDouble(),
+      maxScore: (json['maxScore'] as num?)?.toDouble(),
+      correctCount: json['correctCount'] as int?,
+      incorrectCount: json['incorrectCount'] as int?,
+      identityConfidence: (json['identityConfidence'] as num?)?.toDouble() ?? 0,
+      recognizedSheetCode: json['recognizedSheetCode'] as String?,
+      recognizedExamSheetId: json['recognizedExamSheetId'] as String?,
+      recognizedStudentCode: json['recognizedStudentCode'] as String?,
+      recognizedStudentName: json['recognizedStudentName'] as String?,
+      failureMessage: json['failureMessage'] as String?,
+    );
+  }
+
+  final int totalQuestions;
+  final String processingVersion;
+  final String processedAt;
+  final int detectedCount;
+  final int blankCount;
+  final int ambiguousCount;
+  final int multipleCount;
+  final bool requiresManualReview;
+  final bool isReliableForGrading;
+  final List<String> reviewReasons;
+  final List<LocalOmrAnswer> answers;
+  final List<LocalOmrOverlayMark> overlayMarks;
+  final double? score;
+  final double? maxScore;
+  final int? correctCount;
+  final int? incorrectCount;
+  final double identityConfidence;
+  final String? recognizedSheetCode;
+  final String? recognizedExamSheetId;
+  final String? recognizedStudentCode;
+  final String? recognizedStudentName;
+  final String? failureMessage;
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'processingVersion': processingVersion,
+      'totalQuestions': totalQuestions,
+      'processedAt': processedAt,
+      'detectedCount': detectedCount,
+      'blankCount': blankCount,
+      'ambiguousCount': ambiguousCount,
+      'multipleCount': multipleCount,
+      'requiresManualReview': requiresManualReview,
+      'isReliableForGrading': isReliableForGrading,
+      'reviewReasons': reviewReasons,
+      'answers': answers.map((answer) => answer.toJson()).toList(),
+      'overlayMarks': overlayMarks.map((mark) => mark.toJson()).toList(),
+      'score': score,
+      'maxScore': maxScore,
+      'correctCount': correctCount,
+      'incorrectCount': incorrectCount,
+      'identityConfidence': identityConfidence,
+      'recognizedSheetCode': recognizedSheetCode,
+      'recognizedExamSheetId': recognizedExamSheetId,
+      'recognizedStudentCode': recognizedStudentCode,
+      'recognizedStudentName': recognizedStudentName,
+      'failureMessage': failureMessage,
+    };
+  }
+}
+
+class LocalOmrOverlayMark {
+  const LocalOmrOverlayMark({
+    required this.questionNumber,
+    required this.option,
+    required this.kind,
+    required this.x,
+    required this.y,
+    required this.radius,
+  });
+
+  factory LocalOmrOverlayMark.fromJson(Map<String, dynamic> json) {
+    return LocalOmrOverlayMark(
+      questionNumber: json['questionNumber'] as int? ?? 0,
+      option: json['option'] as String? ?? '',
+      kind: json['kind'] as String? ?? 'detected',
+      x: (json['x'] as num?)?.toDouble() ?? 0,
+      y: (json['y'] as num?)?.toDouble() ?? 0,
+      radius: (json['radius'] as num?)?.toDouble() ?? 0,
+    );
+  }
+
+  final int questionNumber;
+  final String option;
+  final String kind;
+  final double x;
+  final double y;
+  final double radius;
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'questionNumber': questionNumber,
+      'option': option,
+      'kind': kind,
+      'x': x,
+      'y': y,
+      'radius': radius,
+    };
+  }
+}
+
+class LocalOmrAnswer {
+  const LocalOmrAnswer({
+    required this.questionNumber,
+    required this.state,
+    required this.confidence,
+    this.selectedOption,
+    this.isCorrect,
+  });
+
+  factory LocalOmrAnswer.fromJson(Map<String, dynamic> json) {
+    return LocalOmrAnswer(
+      questionNumber: json['questionNumber'] as int? ?? 0,
+      state: json['state'] as String? ?? 'blank',
+      confidence: (json['confidence'] as num?)?.toDouble() ?? 0,
+      selectedOption: json['selectedOption'] as String?,
+      isCorrect: json['isCorrect'] as bool?,
+    );
+  }
+
+  final int questionNumber;
+  final String state;
+  final double confidence;
+  final String? selectedOption;
+  final bool? isCorrect;
+
+  bool get isFilled => state == 'filled' && selectedOption != null;
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'questionNumber': questionNumber,
+      'state': state,
+      'confidence': confidence,
+      'selectedOption': selectedOption,
+      'isCorrect': isCorrect,
+    };
   }
 }

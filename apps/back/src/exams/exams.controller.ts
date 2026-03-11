@@ -20,6 +20,7 @@ import { UpdateExamDto } from './dto/update-exam.dto';
 import type {
   ExamAnswerKeyResponse,
   ExamSheetGenerationResponse,
+  ExamSheetListResponse,
   ExamListResponse,
   ExamResponse,
 } from './exams.types';
@@ -82,6 +83,14 @@ export class ExamsController {
     @Param('id') id: string,
   ): Promise<ExamSheetGenerationResponse> {
     return this.examsService.generateSheets(user.organizationId, id);
+  }
+
+  @Get(':id/sheets')
+  listSheets(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ): Promise<ExamSheetListResponse> {
+    return this.examsService.listSheets(user.organizationId, id);
   }
 
   @Get(':id/sheets/pdf')

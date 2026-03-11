@@ -127,3 +127,11 @@ export interface ExamSheetGenerationResponse {
     existingCount: number;
   };
 }
+
+export interface ExamSheetListResponse {
+  message: string;
+  data: ExamSheetItem[];
+  meta: {
+    total: number;
+  };
+}

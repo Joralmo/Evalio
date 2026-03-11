@@ -28,4 +28,9 @@ export class CreateScanDto {
   @IsString()
   @MaxLength(1000)
   deviceInfo?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  examSheetId?: string;
 }

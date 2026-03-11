@@ -13,8 +13,6 @@ coverage/
 .env.*
 !.env.example
 !.env.local.example
-!apps/mobile/.env.local
-!apps/mobile/.env.prod
 
 # IDE
 .idea/
@@ -32,3 +30,8 @@ apps/back/uploads/
 # Generated caches
 .turbo/
 tmp/
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

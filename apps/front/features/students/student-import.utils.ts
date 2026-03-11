@@ -29,7 +29,7 @@ const TEMPLATE_COLUMNS = [
     label: "codigoCurso",
     aliases: ["coursecode", "codigocurso"],
   },
-] as const;
+];
 export const STUDENT_IMPORT_BATCH_SIZE = 200;
 
 export function downloadStudentsTemplate(courses: CourseItem[]): void {

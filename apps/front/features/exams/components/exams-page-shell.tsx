@@ -18,6 +18,7 @@ import type {
   ExamInput,
   ExamItem,
 } from "@/features/exams/exams.types";
+import { CircleHelp } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -235,17 +236,16 @@ export function ExamsPageShell() {
   }
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-[linear-gradient(135deg,#fffdf8_0%,#f2efe6_100%)] px-6 py-7 shadow-sm">
-        <p className="text-sm font-semibold uppercase tracking-[0.24em] text-emerald-800">
+    <div className="space-y-6 px-8">
+      <section className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
+        <p className="text-sm font-semibold uppercase tracking-[0.24em] text-emerald-600">
           Gestión de exámenes
         </p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
-          Organiza tus exámenes
+        <h1 className="mt-3 text-3xl font-bold tracking-tight text-slate-900">
+          Gestión de Exámenes
         </h1>
         <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-600">
-          Aquí puedes crear, editar y preparar exámenes con una vista clara y
-          simple.
+          Administra tus evaluaciones y genera hojas de respuesta OMR.
         </p>
       </section>
 
@@ -280,12 +280,31 @@ export function ExamsPageShell() {
               </p>
 
               <div className="mt-4 flex flex-col gap-3">
-                <Link
-                  href={`/dashboard/exams/${selectedExam.id}/answer-key`}
-                  className="inline-flex items-center justify-center rounded-2xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
-                >
-                  Abrir clave de respuestas
-                </Link>
+                <div className="flex items-center gap-2">
+                  <Link
+                    href={`/dashboard/exams/${selectedExam.id}/answer-key`}
+                    className="inline-flex flex-1 items-center justify-center rounded-2xl bg-slate-950 px-4 py-2 text-sm font-semibold !text-white transition hover:bg-slate-800"
+                    style={{ color: "#ffffff" }}
+                  >
+                    Añadir respuestas al examen
+                  </Link>
+
+                  <div className="group relative">
+                    <button
+                      type="button"
+                      aria-label="Ayuda sobre respuestas del examen"
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:border-slate-300 hover:text-slate-700"
+                    >
+                      <CircleHelp className="h-4 w-4" />
+                    </button>
+
+                    <div className="pointer-events-none absolute right-0 top-12 z-10 w-64 rounded-xl bg-slate-950 px-3 py-2 text-xs leading-5 text-white opacity-0 shadow-lg transition group-hover:opacity-100">
+                      Aquí puedes registrar o editar la clave de respuestas
+                      correctas del examen para usarla luego en la revisión y
+                      calificación de hojas.
+                    </div>
+                  </div>
+                </div>
 
                 <Link
                   href={`/dashboard/exams/${selectedExam.id}/scans/review`}

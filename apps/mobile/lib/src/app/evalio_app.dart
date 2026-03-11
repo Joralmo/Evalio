@@ -12,7 +12,9 @@ import '../features/home/presentation/home_screen.dart';
 import 'theme/app_theme.dart';
 
 class EvalioApp extends StatefulWidget {
-  const EvalioApp({super.key});
+  const EvalioApp({required this.config, super.key});
+
+  final AppConfig config;
 
   @override
   State<EvalioApp> createState() => _EvalioAppState();
@@ -28,7 +30,7 @@ class _EvalioAppState extends State<EvalioApp> {
   @override
   void initState() {
     super.initState();
-    _config = AppConfig.fromEnvironment();
+    _config = widget.config;
     _apiClient = ApiClient(config: _config);
     _tokenStorage = const TokenStorage();
     _authRepository = AuthRepository(
@@ -57,18 +59,17 @@ class _EvalioAppState extends State<EvalioApp> {
         builder: (context, _) {
           if (_authController.status == AuthStatus.checking &&
               _authController.session == null) {
-            return AppBootScreen(config: _config);
+            return const AppBootScreen();
           }
 
           if (_authController.session != null) {
             return HomeScreen(
               authController: _authController,
-              config: _config,
               apiClient: _apiClient,
             );
           }
 
-          return LoginScreen(authController: _authController, config: _config);
+          return LoginScreen(authController: _authController);
         },
       ),
     );
@@ -76,9 +77,7 @@ class _EvalioAppState extends State<EvalioApp> {
 }
 
 class AppBootScreen extends StatelessWidget {
-  const AppBootScreen({required this.config, super.key});
-
-  final AppConfig config;
+  const AppBootScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -106,7 +105,7 @@ class AppBootScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 24),
                 Text(
-                  'Evalio Mobile',
+                  'Evalio',
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: const Color(0xFF0F172A),
@@ -114,7 +113,7 @@ class AppBootScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Preparando tu acceso y la configuración inicial.',
+                  'Preparando tu acceso.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: const Color(0xFF475569),
@@ -122,14 +121,6 @@ class AppBootScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 24),
                 const CircularProgressIndicator(),
-                const SizedBox(height: 20),
-                Text(
-                  '${config.environmentLabel} / ${config.apiBaseUrl}',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: const Color(0xFF64748B),
-                  ),
-                ),
               ],
             ),
           ),

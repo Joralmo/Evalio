@@ -24,6 +24,7 @@ import type {
   ExamAnswerKeySummary,
   ExamSheetGenerationResponse,
   ExamSheetItem,
+  ExamSheetListResponse,
   ExamItem,
   ExamListResponse,
   ExamResponse,
@@ -180,6 +181,51 @@ export class ExamsService {
         totalStudentsInCourse: students.length,
         createdCount,
         existingCount,
+      },
+    };
+  }
+
+  async listSheets(
+    organizationId: string,
+    examId: string,
+  ): Promise<ExamSheetListResponse> {
+    const exam = await this.findOwnedExamOrThrow(organizationId, examId);
+
+    const sheets = await this.prisma.examSheet.findMany({
+      where: {
+        examId: exam.id,
+        student: {
+          organizationId,
+          courseId: exam.courseId,
+        },
+      },
+      include: {
+        student: {
+          select: {
+            id: true,
+            studentCode: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+      },
+      orderBy: [
+        {
+          student: {
+            studentCode: 'asc',
+          },
+        },
+        {
+          createdAt: 'asc',
+        },
+      ],
+    });
+
+    return {
+      message: 'Hojas cargadas correctamente.',
+      data: sheets.map((sheet) => this.toExamSheetItem(sheet)),
+      meta: {
+        total: sheets.length,
       },
     };
   }

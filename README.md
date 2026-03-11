@@ -79,7 +79,7 @@ Notas:
 
 - `DATABASE_URL` debe apuntar a PostgreSQL local o Railway Postgres.
 - `STORAGE_PROVIDER` hoy soporta `local`.
-- `LOCAL_STORAGE_BASE_PATH` define donde se guardan uploads del MVP.
+- `LOCAL_STORAGE_BASE_PATH` define donde se guardan uploads de la versión inicial.
 - `CORS_ORIGIN` acepta una o varias URLs separadas por coma.
 
 ### Mobile
@@ -238,6 +238,6 @@ MOBILE_ENV=prod pnpm run mobile:aab
 ## Notas operativas
 
 - El backend es la fuente de verdad para scoring, estado y auditoria.
-- El MVP guarda archivos localmente en `apps/back/uploads/`.
+- La versión inicial guarda archivos localmente en `apps/back/uploads/`.
 - Si Prisma falla al regenerar engines en tu maquina, revisa permisos de cache y conectividad.
 - Si Flutter en macOS falla por licencia, corre `sudo xcodebuild -license`.

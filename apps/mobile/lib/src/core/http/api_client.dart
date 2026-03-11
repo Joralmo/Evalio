@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 import '../config/app_config.dart';
 
@@ -14,8 +16,13 @@ class ApiClient {
   final http.Client _client;
 
   Future<Map<String, dynamic>> getJson(String path, {String? token}) async {
+    final uri = _buildUri(path);
+    developer.log(
+      'GET $uri',
+      name: 'Evalio.ApiClient',
+    );
     final response = await _client
-        .get(_buildUri(path), headers: _buildHeaders(token: token))
+        .get(uri, headers: _buildHeaders(token: token))
         .timeout(const Duration(seconds: 20));
 
     return _decodeJsonResponse(response);
@@ -26,9 +33,14 @@ class ApiClient {
     required Map<String, dynamic> body,
     String? token,
   }) async {
+    final uri = _buildUri(path);
+    developer.log(
+      'POST $uri bodyKeys=${body.keys.join(",")}',
+      name: 'Evalio.ApiClient',
+    );
     final response = await _client
         .post(
-          _buildUri(path),
+          uri,
           headers: _buildHeaders(token: token),
           body: jsonEncode(body),
         )
@@ -44,12 +56,23 @@ class ApiClient {
     required String fileField,
     String? token,
   }) async {
-    final request = http.MultipartRequest('POST', _buildUri(path));
+    final uri = _buildUri(path);
+    developer.log(
+      'MULTIPART POST $uri file=${file.path}',
+      name: 'Evalio.ApiClient',
+    );
+    final request = http.MultipartRequest('POST', uri);
     request.headers.addAll(
       _buildHeaders(token: token, includeJsonContentType: false),
     );
     request.fields.addAll(fields);
-    request.files.add(await http.MultipartFile.fromPath(fileField, file.path));
+    request.files.add(
+      await http.MultipartFile.fromPath(
+        fileField,
+        file.path,
+        contentType: _resolveMediaType(file.path),
+      ),
+    );
 
     final streamedResponse = await request.send().timeout(
       const Duration(seconds: 30),
@@ -86,6 +109,11 @@ class ApiClient {
   Map<String, dynamic> _decodeJsonResponse(http.Response response) {
     final payload = _decodePayload(response.body);
 
+    developer.log(
+      'Respuesta HTTP ${response.statusCode} para ${response.request?.url}',
+      name: 'Evalio.ApiClient',
+    );
+
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiClientException(
         _resolveErrorMessage(payload, response.statusCode),
@@ -115,6 +143,24 @@ class ApiClient {
     } catch (_) {
       return body;
     }
+  }
+
+  MediaType _resolveMediaType(String path) {
+    final normalizedPath = path.toLowerCase();
+
+    if (normalizedPath.endsWith('.png')) {
+      return MediaType('image', 'png');
+    }
+
+    if (normalizedPath.endsWith('.heic')) {
+      return MediaType('image', 'heic');
+    }
+
+    if (normalizedPath.endsWith('.heif')) {
+      return MediaType('image', 'heif');
+    }
+
+    return MediaType('image', 'jpeg');
   }
 
   String _resolveErrorMessage(dynamic payload, int statusCode) {

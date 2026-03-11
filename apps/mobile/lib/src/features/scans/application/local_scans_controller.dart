@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'dart:developer' as developer;
 
 import '../data/local_scans_repository.dart';
 import '../domain/captured_scan_draft.dart';
@@ -42,8 +43,12 @@ class LocalScansController extends ChangeNotifier {
     try {
       final savedScan = await repository.saveCapturedScan(draft);
       _scans = <LocalScanRecord>[savedScan, ..._scans];
-    } catch (_) {
-      _errorMessage = 'No fue posible guardar la captura localmente.';
+    } catch (error) {
+      developer.log(
+        'Error guardando captura local: $error',
+        name: 'Evalio.LocalScans',
+      );
+      _errorMessage = 'No fue posible guardar la captura: $error';
       rethrow;
     } finally {
       _isSaving = false;

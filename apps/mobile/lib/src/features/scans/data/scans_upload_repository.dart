@@ -25,6 +25,8 @@ class ScansUploadRepository {
         'examId': scan.examId,
         'clientScanId': scan.id,
         'capturedAt': scan.createdAt,
+        if (scan.localOmrResult?.recognizedExamSheetId case final examSheetId?)
+          'examSheetId': examSheetId,
         'deviceInfo':
             'captureMethod=${scan.captureMethod.value};normalized=${scan.isNormalized}',
       },
@@ -56,5 +58,72 @@ class ScansUploadRepository {
     );
 
     return UploadedScanReceipt(id: remoteScanId, status: remoteStatus);
+  }
+
+  Future<UploadedScanReceipt> submitAutomaticReview(
+    String remoteScanId, {
+    required LocalScanRecord scan,
+    required String token,
+  }) async {
+    final result = scan.localOmrResult;
+    if (result == null) {
+      throw ApiClientException(
+        'La captura todavía no tiene un análisis OMR para enviar.',
+        statusCode: 400,
+      );
+    }
+
+    final payload = await apiClient.postJson(
+      '/scans/$remoteScanId/review',
+      body: <String, dynamic>{
+        if (result.recognizedExamSheetId != null &&
+            result.recognizedExamSheetId!.isNotEmpty)
+          'examSheetId': result.recognizedExamSheetId,
+        'reviewedAt': DateTime.now().toUtc().toIso8601String(),
+        'notes': 'Lectura automática generada por el servicio OMR.',
+        'answers': result.answers
+            .map(
+              (answer) => <String, dynamic>{
+                'questionNumber': answer.questionNumber,
+                if (answer.selectedOption != null &&
+                    answer.selectedOption!.isNotEmpty)
+                  'markedOption': answer.selectedOption,
+                'status': _mapAnswerStatus(answer.state),
+                'confidence': answer.confidence,
+              },
+            )
+            .toList(),
+      },
+      token: token,
+    );
+
+    final data = payload['data'];
+    if (data is! Map<String, dynamic>) {
+      throw ApiClientException(
+        'La respuesta de la revisión automática no es válida.',
+        statusCode: 500,
+        payload: payload,
+      );
+    }
+
+    final updatedStatus = LocalScanStatusX.fromValue(
+      data['status'] as String? ?? 'reviewed',
+    );
+
+    return UploadedScanReceipt(id: remoteScanId, status: updatedStatus);
+  }
+
+  String _mapAnswerStatus(String state) {
+    switch (state) {
+      case 'filled':
+        return 'DETECTED';
+      case 'multiple':
+        return 'MULTIPLE';
+      case 'ambiguous':
+        return 'AMBIGUOUS';
+      case 'blank':
+      default:
+        return 'BLANK';
+    }
   }
 }

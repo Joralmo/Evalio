@@ -1,7 +1,8 @@
-import { IsString, MinLength } from 'class-validator';
+import { IsString, MinLength, IsOptional } from 'class-validator';
 
 export class ListScansQueryDto {
   @IsString()
   @MinLength(1)
-  examId!: string;
+  @IsOptional()
+  examId?: string;
 }

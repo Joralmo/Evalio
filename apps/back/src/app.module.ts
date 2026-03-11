@@ -14,6 +14,7 @@ import { ScansModule } from './scans/scans.module';
 import { GradesModule } from './grades/grades.module';
 import { ReviewsModule } from './reviews/reviews.module';
 import { RealtimeModule } from './realtime/realtime.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { RealtimeModule } from './realtime/realtime.module';
     ScansModule,
     GradesModule,
     ReviewsModule,
+    DashboardModule,
   ],
 })
 export class AppModule {}

@@ -1,173 +1,298 @@
-import { publicEnv } from "@/lib/env";
+import Link from "next/link";
+import { AppFooter } from "./app-footer";
+import type { DashboardOverviewItem } from "@/features/dashboard/dashboard.types";
+import {
+  FileCheck,
+  Users,
+  Files,
+  TrendingUp,
+  CheckCircle2,
+  Clock,
+  Plus,
+} from "lucide-react";
 
-const statusCards = [
-  {
-    title: "Acceso",
-    state: "Activa",
-    description: "Ingreso seguro y acceso protegido al panel.",
-  },
-  {
-    title: "Panel base",
-    state: "Listo",
-    description: "Estructura clara para seguir creciendo por secciones.",
-  },
-  {
-    title: "Operación general",
-    state: "En curso",
-    description:
-      "Cursos, estudiantes, exámenes, claves y hojas ya tienen una base funcional.",
-  },
-];
+interface DashboardOverviewProps {
+  userFullName: string;
+  overview: DashboardOverviewItem | null;
+}
 
-const workstreams = [
-  {
-    title: "Cursos",
-    description: "Administrar grupos académicos y asociar exámenes.",
-  },
-  {
-    title: "Estudiantes",
-    description: "Cargar listados, revisar asignación por curso y preparar hojas.",
-  },
-  {
-    title: "Exámenes",
-    description: "Definir estructura, respuestas correctas y generar hojas.",
-  },
-  {
-    title: "Resultados",
-    description: "Consolidar estados de captura, resultados y revisión manual.",
-  },
-];
-
-export function DashboardOverview() {
+function StatCard({
+  icon,
+  iconBgColor,
+  iconColor,
+  label,
+  value,
+  subtext,
+  subtextColor = "text-emerald-500",
+  subtextIcon,
+}: {
+  icon: React.ReactNode;
+  iconBgColor: string;
+  iconColor: string;
+  label: string;
+  value: number | string;
+  subtext?: string;
+  subtextColor?: string;
+  subtextIcon?: React.ReactNode;
+}) {
   return (
-    <div className="space-y-8">
-      <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-        <article className="rounded-[2rem] border border-slate-200 bg-white p-8 shadow-sm">
-          <p className="text-sm font-semibold uppercase tracking-[0.24em] text-emerald-800">
-            Estado del proyecto
+    <div className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
+      <div className="flex items-start gap-4">
+        <div className={`rounded-xl p-3 ${iconBgColor}`}>
+          <div className={iconColor}>{icon}</div>
+        </div>
+        <div className="flex-1">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            {label}
           </p>
-          <h2 className="mt-3 max-w-3xl text-3xl font-semibold tracking-tight text-slate-950">
-            Base del panel lista para gestionar el flujo académico.
-          </h2>
-          <p className="mt-4 max-w-3xl text-sm leading-7 text-slate-600">
-            Esta parte web ya separa el acceso, la navegación protegida y las
-            vistas principales. El siguiente paso natural es seguir conectando
-            datos reales para cursos, estudiantes y exámenes.
-          </p>
-
-          <div className="mt-8 grid gap-4 md:grid-cols-3">
-            {statusCards.map((card) => (
-              <article
-                key={card.title}
-                className="rounded-3xl border border-slate-200 bg-slate-50 p-5"
-              >
-                <div className="flex items-start justify-between gap-4">
-                  <h3 className="text-lg font-semibold text-slate-900">
-                    {card.title}
-                  </h3>
-                  <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-emerald-800">
-                    {card.state}
-                  </span>
-                </div>
-                <p className="mt-3 text-sm leading-6 text-slate-600">
-                  {card.description}
-                </p>
-              </article>
-            ))}
-          </div>
-        </article>
-
-        <article className="rounded-[2rem] border border-slate-200 bg-slate-950 p-8 text-slate-50 shadow-sm">
-          <p className="text-sm font-semibold uppercase tracking-[0.24em] text-emerald-200">
-            Conexión
-          </p>
-          <p className="mt-3 text-2xl font-semibold">Acceso centralizado a los datos</p>
-          <p className="mt-4 text-sm leading-7 text-slate-300">
-            El panel usa la dirección configurada para conectarse al entorno
-            actual.
-          </p>
-
-          <div className="mt-6 rounded-3xl border border-white/10 bg-white/6 p-5">
-            <p className="text-xs uppercase tracking-[0.2em] text-slate-400">
-              Dirección actual
+          <p className="mt-1 text-3xl font-bold text-slate-900">{value}</p>
+          {subtext && (
+            <p className={`mt-2 flex items-center gap-1 text-sm ${subtextColor}`}>
+              {subtextIcon}
+              {subtext}
             </p>
-            <p className="mt-2 break-all text-sm font-medium text-emerald-200">
-              {publicEnv.apiUrl}
-            </p>
-          </div>
-        </article>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const normalizedStatus = status.toLowerCase();
+
+  if (normalizedStatus === "draft" || normalizedStatus === "borrador") {
+    return (
+      <span className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+        Borrador
+      </span>
+    );
+  }
+
+  if (normalizedStatus === "published" || normalizedStatus === "publicado") {
+    return (
+      <span className="inline-flex items-center rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-600">
+        Publicado
+      </span>
+    );
+  }
+
+  if (normalizedStatus === "closed" || normalizedStatus === "cerrado") {
+    return (
+      <span className="inline-flex items-center rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-600">
+        Cerrado
+      </span>
+    );
+  }
+
+  if (normalizedStatus === "archived" || normalizedStatus === "archivado") {
+    return (
+      <span className="inline-flex items-center rounded-full bg-slate-200 px-3 py-1 text-xs font-semibold text-slate-700">
+        Archivado
+      </span>
+    );
+  }
+
+  if (normalizedStatus === "graded" || normalizedStatus === "calificado") {
+    return (
+      <span className="inline-flex items-center rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-600">
+        Calificado
+      </span>
+    );
+  }
+
+  if (normalizedStatus === "pending" || normalizedStatus === "pendiente") {
+    return (
+      <span className="inline-flex items-center rounded-full border border-orange-200 bg-white px-3 py-1 text-xs font-semibold text-orange-500">
+        Pendiente
+      </span>
+    );
+  }
+
+  if (normalizedStatus === "active" || normalizedStatus === "activo") {
+    return (
+      <span className="inline-flex items-center rounded-full bg-sky-100 px-3 py-1 text-xs font-semibold text-sky-600">
+        Activo
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+      {status}
+    </span>
+  );
+}
+
+export function DashboardOverview({
+  userFullName,
+  overview,
+}: DashboardOverviewProps) {
+  const summary = overview?.summary;
+  const recentExams = overview?.recentExams ?? [];
+  const examsCreatedThisWeek = summary?.examsCreatedThisWeek ?? 0;
+  const readingEffectiveness = summary?.readingEffectiveness;
+
+  const examTrendText =
+    examsCreatedThisWeek === 1
+      ? "1 creado esta semana"
+      : `${examsCreatedThisWeek} creados esta semana`;
+  const courseSubtext =
+    summary && summary.activeCourses > 0
+      ? summary.activeCourses === 1
+        ? "1 curso con actividad"
+        : `${summary.activeCourses} cursos con actividad`
+      : "Sin cursos con actividad";
+  const scanSubtext =
+    readingEffectiveness === null
+      ? summary && summary.pendingReviewScans > 0
+        ? `${summary.pendingReviewScans} pendientes de revisión`
+        : "Sin lecturas procesadas aún"
+      : `${readingEffectiveness}% respuestas detectadas`;
+
+  return (
+    <div className="space-y-8 px-8">
+      {/* Header */}
+      <header className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+        <div>
+          <h1 className="text-3xl font-bold text-slate-900">
+            Bienvenido, {userFullName.split(" ")[0]}
+          </h1>
+          <p className="mt-1 text-slate-500">
+            Aquí tienes el resumen de tu actividad escolar hoy.
+          </p>
+        </div>
+        <Link
+          href="/dashboard/exams"
+          className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-sky-500/30 transition hover:bg-sky-600"
+        >
+          <Plus className="h-4 w-4" />
+          Nuevo Examen
+        </Link>
+      </header>
+
+      {/* Stats Cards */}
+      <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <StatCard
+          icon={<FileCheck className="h-6 w-6" />}
+          iconBgColor="bg-sky-50"
+          iconColor="text-sky-500"
+          label="Exámenes Activos"
+          value={summary?.activeExams ?? 0}
+          subtext={examTrendText}
+          subtextColor="text-emerald-500"
+          subtextIcon={<TrendingUp className="h-4 w-4" />}
+        />
+        <StatCard
+          icon={<Users className="h-6 w-6" />}
+          iconBgColor="bg-emerald-50"
+          iconColor="text-emerald-500"
+          label="Alumnos Registrados"
+          value={summary?.registeredStudents ?? 0}
+          subtext={courseSubtext}
+          subtextColor="text-slate-500"
+        />
+        <StatCard
+          icon={<Files className="h-6 w-6" />}
+          iconBgColor="bg-amber-50"
+          iconColor="text-amber-500"
+          label="Hojas Escaneadas"
+          value={summary?.scannedSheets ?? 0}
+          subtext={scanSubtext}
+          subtextColor={
+            readingEffectiveness === null ? "text-slate-500" : "text-emerald-500"
+          }
+          subtextIcon={
+            readingEffectiveness === null ? undefined : (
+              <CheckCircle2 className="h-4 w-4" />
+            )
+          }
+        />
       </section>
 
-      <section className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
-        <article className="rounded-[2rem] border border-slate-200 bg-white p-8 shadow-sm">
-          <p className="text-sm font-semibold uppercase tracking-[0.24em] text-emerald-800">
-            Flujo operativo
-          </p>
-          <div className="mt-6 space-y-4">
-            {workstreams.map((workstream, index) => (
-              <div
-                key={workstream.title}
-                className="flex gap-4 rounded-3xl border border-slate-200 bg-slate-50 p-4"
-              >
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-950 text-sm font-semibold text-white">
-                  {index + 1}
-                </div>
-                <div>
-                  <h3 className="text-base font-semibold text-slate-900">
-                    {workstream.title}
-                  </h3>
-                  <p className="mt-1 text-sm leading-6 text-slate-600">
-                    {workstream.description}
-                  </p>
-                </div>
-              </div>
-            ))}
+      {/* Recent Activity */}
+      <section className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
+        <div className="flex items-center justify-between pb-4">
+          <div className="flex items-center gap-2">
+            <Clock className="h-5 w-5 text-slate-400" />
+            <h2 className="text-lg font-bold text-slate-900">
+              Actividad Reciente
+            </h2>
           </div>
-        </article>
+          <Link
+            href="/dashboard/exams"
+            className="text-sm font-medium text-sky-500 hover:text-sky-600 hover:underline"
+          >
+            Ver todo
+          </Link>
+        </div>
 
-        <article className="rounded-[2rem] border border-slate-200 bg-[linear-gradient(135deg,#fffdf8_0%,#f2efe6_100%)] p-8 shadow-sm">
-          <p className="text-sm font-semibold uppercase tracking-[0.24em] text-emerald-800">
-            Siguiente paso
-          </p>
-          <div className="mt-6 grid gap-4 md:grid-cols-2">
-            <div className="rounded-3xl border border-slate-200 bg-white p-5">
-              <h3 className="text-lg font-semibold text-slate-900">
-                Vistas por sección
-              </h3>
-              <p className="mt-3 text-sm leading-6 text-slate-600">
-                Seguir ampliando cursos, estudiantes y exámenes sobre la misma
-                base protegida.
-              </p>
-            </div>
-            <div className="rounded-3xl border border-slate-200 bg-white p-5">
-              <h3 className="text-lg font-semibold text-slate-900">
-                Datos reales
-              </h3>
-              <p className="mt-3 text-sm leading-6 text-slate-600">
-                Mostrar estados reales del flujo de hojas, capturas y
-                resultados.
-              </p>
-            </div>
-            <div className="rounded-3xl border border-slate-200 bg-white p-5">
-              <h3 className="text-lg font-semibold text-slate-900">
-                Descarga de hojas
-              </h3>
-              <p className="mt-3 text-sm leading-6 text-slate-600">
-                Facilitar la descarga de hojas por examen desde el panel.
-              </p>
-            </div>
-            <div className="rounded-3xl border border-slate-200 bg-white p-5">
-              <h3 className="text-lg font-semibold text-slate-900">
-                Revisión manual
-              </h3>
-              <p className="mt-3 text-sm leading-6 text-slate-600">
-                Preparar los puntos de entrada para revisar ambigüedades y
-                recalcular resultados.
-              </p>
-            </div>
-          </div>
-        </article>
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead>
+              <tr className="border-b border-slate-100 text-left">
+                <th className="pb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Examen
+                </th>
+                <th className="pb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Curso
+                </th>
+                <th className="pb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Fecha
+                </th>
+                <th className="pb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Estado
+                </th>
+              </tr>
+            </thead>
+            <tbody className="text-sm">
+              {recentExams.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={4}
+                    className="py-8 text-center text-slate-400"
+                  >
+                    No hay exámenes recientes
+                  </td>
+                </tr>
+              ) : (
+                recentExams.map((exam) => (
+                  <tr
+                    key={exam.id}
+                    className="border-b border-slate-50 last:border-0"
+                  >
+                    <td className="py-4">
+                      <div>
+                        <p className="font-semibold text-slate-900">
+                          {exam.title}
+                        </p>
+                        <p className="text-xs text-slate-400">
+                          {exam.scanCount === 1
+                            ? "1 hoja escaneada"
+                            : `${exam.scanCount} hojas escaneadas`}
+                        </p>
+                      </div>
+                    </td>
+                    <td className="py-4 text-slate-600">{exam.course.name}</td>
+                    <td className="py-4 text-slate-600">
+                      {new Date(exam.updatedAt).toLocaleDateString("es-ES", {
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                      })}
+                    </td>
+                    <td className="py-4">
+                      <StatusBadge status={exam.status} />
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
+
+      <AppFooter />
     </div>
   );
 }

@@ -241,17 +241,16 @@ export function ResultsPageShell() {
   }
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-200 bg-[linear-gradient(135deg,#fffdf8_0%,#f2efe6_100%)] px-6 py-7 shadow-sm">
-        <p className="text-sm font-semibold uppercase tracking-[0.24em] text-emerald-800">
+    <div className="space-y-6 px-8">
+      <section className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
+        <p className="text-sm font-semibold uppercase tracking-[0.24em] text-emerald-600">
           Resultados
         </p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
-          Resultados por examen
+        <h1 className="mt-3 text-3xl font-bold tracking-tight text-slate-900">
+          Resultados
         </h1>
         <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-600">
-          Consulta las notas finales por estudiante, el porcentaje obtenido y
-          el estado de revisión.
+          Consulta las notas finales y el estado de revisión de los exámenes.
         </p>
       </section>
 

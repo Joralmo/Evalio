@@ -12,6 +12,7 @@ import type {
   ExamAnswerKeyEntryItem,
   ExamItem,
 } from "@/features/exams/exams.types";
+import { CircleHelp } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -139,7 +140,7 @@ export function AnswerKeyPageShell({
         error,
         router,
         `/dashboard/exams/${exam.id}/answer-key`,
-        "No fue posible guardar la clave de respuestas.",
+        "No fue posible guardar las respuestas correctas.",
       );
 
       if (message) {
@@ -187,17 +188,17 @@ export function AnswerKeyPageShell({
       setVersionLabel(`Versión ${response.data.version}`);
 
       if (!options?.silent) {
-        setSuccessMessage("Se recargó la clave guardada.");
+        setSuccessMessage("Se recargaron las respuestas correctas guardadas.");
       }
     } catch (error) {
       if (error instanceof ExamApiError && error.status === 404) {
         setDraft(buildEmptyDraft(examData.totalQuestions));
         setHasStoredKey(false);
-        setVersionLabel("Sin clave guardada");
+        setVersionLabel("Sin respuestas guardadas");
 
         if (!options?.silent) {
           setSuccessMessage(
-            "No había una clave guardada. Preparamos un borrador vacío.",
+            "No había respuestas correctas guardadas. Preparamos un borrador vacío.",
           );
         }
 
@@ -208,7 +209,7 @@ export function AnswerKeyPageShell({
         error,
         router,
         `/dashboard/exams/${examData.id}/answer-key`,
-        "No fue posible cargar la clave de respuestas.",
+        "No fue posible cargar las respuestas correctas.",
       );
 
       if (message) {
@@ -274,14 +275,14 @@ export function AnswerKeyPageShell({
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <p className="text-sm font-semibold uppercase tracking-[0.24em] text-emerald-800">
-              Clave de respuestas
+              Respuestas correctas
             </p>
             <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-950">
               {exam.title}
             </h1>
             <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-600">
               Selecciona la respuesta correcta para cada pregunta y guarda la
-              clave en Evalio.
+              configuración de respuestas en Evalio.
             </p>
           </div>
 
@@ -299,7 +300,11 @@ export function AnswerKeyPageShell({
           <InfoCard label="Opciones" value={String(exam.optionsCount)} />
           <InfoCard
             label="Estado actual"
-            value={hasStoredKey ? versionLabel ?? "Guardada" : "Sin clave guardada"}
+            value={
+              hasStoredKey
+                ? versionLabel ?? "Respuestas guardadas"
+                : "Sin respuestas guardadas"
+            }
           />
         </div>
       </section>
@@ -330,7 +335,11 @@ export function AnswerKeyPageShell({
             </p>
             <p className="mt-2 text-sm leading-6 text-slate-600">
               Opciones disponibles: {allowedOptions.join(", ")}. Si necesitas,
-              ajusta el peso de cada pregunta antes de guardar.
+              ajusta el puntaje de cada pregunta antes de guardar.
+            </p>
+            <p className="mt-2 text-sm leading-6 text-slate-500">
+              El puntaje define cuánto vale cada pregunta en la calificación
+              final. Si todas valen lo mismo, déjalas en `1`.
             </p>
           </div>
 
@@ -343,7 +352,7 @@ export function AnswerKeyPageShell({
               disabled={isReloading || isSaving}
               className="inline-flex items-center justify-center rounded-2xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {isReloading ? "Recargando..." : "Recargar clave"}
+              {isReloading ? "Recargando..." : "Recargar respuestas"}
             </button>
             <button
               type="button"
@@ -353,7 +362,7 @@ export function AnswerKeyPageShell({
               disabled={isSaving || isReloading}
               className="inline-flex items-center justify-center rounded-2xl bg-slate-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {isSaving ? "Guardando..." : "Guardar clave"}
+              {isSaving ? "Guardando..." : "Guardar respuestas"}
             </button>
           </div>
         </div>
@@ -368,17 +377,39 @@ export function AnswerKeyPageShell({
                 <h2 className="text-base font-semibold text-slate-950">
                   Pregunta {item.questionNumber}
                 </h2>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.25"
-                  value={item.scoreWeight}
-                  onChange={(event) =>
-                    handleWeightChange(item.questionNumber, event.target.value)
-                  }
-                  className="w-20 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-emerald-700 focus:ring-4 focus:ring-emerald-100"
-                  aria-label={`Peso de la pregunta ${item.questionNumber}`}
-                />
+                <div className="flex items-start gap-2">
+                  <label className="flex flex-col items-end gap-1 text-right">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">
+                      Puntaje
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.25"
+                      value={item.scoreWeight}
+                      onChange={(event) =>
+                        handleWeightChange(item.questionNumber, event.target.value)
+                      }
+                      className="w-24 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-emerald-700 focus:ring-4 focus:ring-emerald-100"
+                      aria-label={`Puntaje de la pregunta ${item.questionNumber}`}
+                    />
+                  </label>
+
+                  <div className="group relative mt-1">
+                    <button
+                      type="button"
+                      aria-label={`Ayuda sobre el puntaje de la pregunta ${item.questionNumber}`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:border-slate-300 hover:text-slate-700"
+                    >
+                      <CircleHelp className="h-4 w-4" />
+                    </button>
+
+                    <div className="pointer-events-none absolute right-0 top-10 z-10 w-56 rounded-xl bg-slate-950 px-3 py-2 text-xs leading-5 text-white opacity-0 shadow-lg transition group-hover:opacity-100">
+                      Este valor indica cuántos puntos suma esta pregunta si la
+                      respuesta es correcta.
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <p className="mt-3 text-xs uppercase tracking-[0.18em] text-slate-500">

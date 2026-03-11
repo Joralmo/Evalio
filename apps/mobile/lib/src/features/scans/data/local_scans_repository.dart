@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
@@ -17,12 +18,12 @@ class LocalScansRepository {
     final rawItems = preferences.getString(_storageKey);
 
     if (rawItems == null || rawItems.isEmpty) {
-      return const <LocalScanRecord>[];
+      return <LocalScanRecord>[];
     }
 
     final decoded = jsonDecode(rawItems);
     if (decoded is! List) {
-      return const <LocalScanRecord>[];
+      return <LocalScanRecord>[];
     }
 
     return decoded
@@ -45,6 +46,10 @@ class LocalScansRepository {
     final extension = _resolveExtension(draft.imagePath);
     final fileName = '$id$extension';
     final targetPath = '${scansDirectory.path}/$fileName';
+    developer.log(
+      'Guardando captura local. source=${draft.imagePath} target=$targetPath',
+      name: 'Evalio.LocalScans',
+    );
     final copiedFile = await sourceFile.copy(targetPath);
 
     if (draft.imagePath != targetPath && await sourceFile.exists()) {
@@ -68,11 +73,16 @@ class LocalScansRepository {
               ? LocalScanCaptureMethod.assistedDocumentScanner
               : LocalScanCaptureMethod.manualCamera,
       isNormalized: draft.isNormalized,
+      localOmrResult: draft.localOmrResult,
     );
 
     final scans = await loadScans();
     scans.insert(0, record);
     await _persistScans(scans);
+    developer.log(
+      'Captura guardada localmente. id=${record.id} bytes=${record.imageSizeBytes}',
+      name: 'Evalio.LocalScans',
+    );
 
     return record;
   }

@@ -87,8 +87,7 @@ export function ExamForm({
             : "Actualiza la configuración del examen"}
         </h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          Por ahora solo se permiten exámenes de 20, 30 o 50 preguntas con 4 o 5
-          opciones por pregunta.
+          En esta primera versión solo puedes crear exámenes de 20, 30 o 50 preguntas con 4 o 5 opciones por pregunta.
         </p>
       </div>
 
@@ -277,7 +276,7 @@ function validateExamValues(values: ExamFormValues): ExamFormErrors {
   }
 
   if (![20, 30, 50].includes(normalized.totalQuestions)) {
-    errors.totalQuestions = "Solo se permiten 20, 30 o 50 preguntas.";
+    errors.totalQuestions = "Por ahora solo se permiten 20, 30 o 50 preguntas.";
   }
 
   if (![4, 5].includes(normalized.optionsCount)) {

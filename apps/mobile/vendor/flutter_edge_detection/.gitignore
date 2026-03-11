@@ -1,0 +1,17 @@
+/example/
+/test/
+
+/CHANGELOG.md
+/README.md
+/LICENSE
+/analysis_options.yaml
+
+/ios/WeScan-3.0.0/Assets/
+/ios/WeScan-3.0.0/Example/
+/ios/WeScan-3.0.0/Tests/
+/ios/WeScan-3.0.0/fastlane/
+/ios/WeScan-3.0.0/CODEOWNERS
+/ios/WeScan-3.0.0/CODE_OF_CONDUCT.md
+/ios/WeScan-3.0.0/CONTRIBUTING.md
+/ios/WeScan-3.0.0/Changelog.md
+/ios/WeScan-3.0.0/README.md

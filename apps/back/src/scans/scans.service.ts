@@ -101,6 +101,13 @@ export class ScansService {
       organizationId,
       createScanDto.examId,
     );
+    const providedExamSheet = createScanDto.examSheetId
+      ? await this.findOwnedExamSheetForExamOrThrow(
+          organizationId,
+          exam.id,
+          createScanDto.examSheetId,
+        )
+      : null;
 
     this.validateUploadedFile(uploadedFile);
 
@@ -122,6 +129,7 @@ export class ScansService {
     const createdScan = await this.prisma.scan.create({
       data: {
         examId: exam.id,
+        examSheetId: providedExamSheet?.id ?? null,
         clientScanId: createScanDto.clientScanId,
         scannedByUserId,
         status: scanStatusUploaded,
@@ -150,6 +158,18 @@ export class ScansService {
       },
     });
 
+    if (providedExamSheet) {
+      await this.prisma.examSheet.update({
+        where: {
+          id: providedExamSheet.id,
+        },
+        data: {
+          uploadedAt: createdScan.scannedAt ?? new Date(),
+          status: this.resolveUploadedExamSheetStatus(providedExamSheet.status),
+        },
+      });
+    }
+
     const persistedScan = await this.findOwnedScanOrThrow(
       organizationId,
       createdScan.id,
@@ -166,13 +186,15 @@ export class ScansService {
 
   async findByExam(
     organizationId: string,
-    examId: string,
+    examId?: string,
   ): Promise<ScanListResponse> {
-    await this.findOwnedExamOrThrow(organizationId, examId);
+    if (examId) {
+      await this.findOwnedExamOrThrow(organizationId, examId);
+    }
 
     const scans = await this.prisma.scan.findMany({
       where: {
-        examId,
+        ...(examId && { examId }),
         exam: {
           organizationId,
         },
@@ -624,6 +646,49 @@ export class ScansService {
     return exam;
   }
 
+  private async findOwnedExamSheetForExamOrThrow(
+    organizationId: string,
+    examId: string,
+    examSheetId: string,
+  ): Promise<{
+    id: string;
+    status: ExamSheetStatus;
+  }> {
+    const examSheet = await this.prisma.examSheet.findFirst({
+      where: {
+        id: examSheetId,
+        examId,
+        student: {
+          organizationId,
+        },
+      },
+      select: {
+        id: true,
+        status: true,
+      },
+    });
+
+    if (!examSheet) {
+      throw new NotFoundException(
+        'No encontramos la hoja del examen asociada a esta captura.',
+      );
+    }
+
+    return examSheet;
+  }
+
+  private resolveUploadedExamSheetStatus(
+    currentStatus: ExamSheetStatus,
+  ): ExamSheetStatus {
+    switch (currentStatus) {
+      case ExamSheetStatus.GRADED:
+      case ExamSheetStatus.REVIEWED:
+        return currentStatus;
+      default:
+        return ExamSheetStatus.UPLOADED;
+    }
+  }
+
   private async findExistingScanByClientId(
     clientScanId: string,
   ): Promise<ScanDetailRecord | null> {
@@ -661,7 +726,16 @@ export class ScansService {
       throw new BadRequestException('La imagen está vacía.');
     }
 
-    if (!uploadedFile.mimetype.startsWith('image/')) {
+    const normalizedMimeType = uploadedFile.mimetype.toLowerCase();
+    const normalizedFileName = uploadedFile.originalname.toLowerCase();
+    const hasImageExtension = /\.(jpg|jpeg|png|heic|heif|webp)$/i.test(
+      normalizedFileName,
+    );
+
+    if (
+      !normalizedMimeType.startsWith('image/') &&
+      !hasImageExtension
+    ) {
       throw new BadRequestException('El archivo debe ser una imagen.');
     }
   }

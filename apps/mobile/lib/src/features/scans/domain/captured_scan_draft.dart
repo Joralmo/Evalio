@@ -1,3 +1,5 @@
+import 'local_scan_record.dart';
+
 enum CapturedScanMethod { manualCamera, assistedDocumentScanner }
 
 extension CapturedScanMethodX on CapturedScanMethod {
@@ -37,6 +39,7 @@ class CapturedScanDraft {
     required this.capturedAt,
     required this.captureMethod,
     required this.isNormalized,
+    this.localOmrResult,
   });
 
   final String examId;
@@ -45,4 +48,28 @@ class CapturedScanDraft {
   final DateTime capturedAt;
   final CapturedScanMethod captureMethod;
   final bool isNormalized;
+  final LocalOmrResult? localOmrResult;
+
+  CapturedScanDraft copyWith({
+    String? examId,
+    String? examTitle,
+    String? imagePath,
+    DateTime? capturedAt,
+    CapturedScanMethod? captureMethod,
+    bool? isNormalized,
+    LocalOmrResult? localOmrResult,
+    bool clearLocalOmrResult = false,
+  }) {
+    return CapturedScanDraft(
+      examId: examId ?? this.examId,
+      examTitle: examTitle ?? this.examTitle,
+      imagePath: imagePath ?? this.imagePath,
+      capturedAt: capturedAt ?? this.capturedAt,
+      captureMethod: captureMethod ?? this.captureMethod,
+      isNormalized: isNormalized ?? this.isNormalized,
+      localOmrResult: clearLocalOmrResult
+          ? null
+          : (localOmrResult ?? this.localOmrResult),
+    );
+  }
 }

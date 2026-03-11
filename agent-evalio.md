@@ -56,6 +56,13 @@ Cuando haya conflicto entre:
 
 siempre gana la lectura robusta.
 
+### Regla operativa de procesamiento
+- La app mobile debe conocer de primera mano las respuestas correctas del examen activo antes de intentar calificar.
+- La app mobile debe intentar primero la lectura OMR local y una calificación preliminar en el dispositivo.
+- Solo si la lectura local, la verificación o la calificación no alcanzan un nivel suficiente de confianza, se debe delegar el procesamiento al backend.
+- El backend sigue siendo la fuente de verdad para el estado persistido, la nota final confirmada y la trazabilidad.
+- No asumir envío automático al backend por defecto: primero lectura local, después decisión de sincronización.
+
 ---
 
 ## 4. Alcance del MVP
@@ -84,12 +91,14 @@ El MVP debe enfocarse en resolver bien un solo flujo:
 ### Mobile
 - login
 - descarga de exámenes activos
+- descarga de answer keys del examen activo
 - escaneo de hoja
 - detección de documento
 - corrección de perspectiva
-- lectura de respuestas
+- lectura local de respuestas
+- verificación/calificación preliminar en dispositivo
 - lectura de identificadores
-- envío online/offline
+- envío online/offline solo despues de la verificación local o por decision del usuario
 - estado local de sincronización
 
 ### Fuera del MVP
@@ -217,6 +226,8 @@ No introducir múltiples repositorios mientras no exista una razón operativa fu
 - guía visual de escaneo
 - prevalidación
 - procesamiento local inicial o semilocal
+- lectura local prioritaria usando la answer key del examen
+- calificación preliminar en dispositivo antes de sincronizar
 - cola offline
 - sincronización posterior
 - visualización de resultado provisional
@@ -862,4 +873,4 @@ Toda implementación debe respetar el MVP, la trazabilidad y la posibilidad de r
 8. No inventar complejidad que aún no se necesita.
 9. Entregar código runnable siempre que sea posible.
 10. Mantener a Evalio listo para iterar y publicar en Railway.
-
+11. No correr en cara iteración los build de web, backend o mobile sin necesidad, si hay algún error luego yo te comunico, esto para ahorrar tokens y tiempo de ejecución.
