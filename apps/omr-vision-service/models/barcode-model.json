@@ -1,0 +1,118 @@
+{
+  "modelType": "barcode_window_classifier",
+  "version": "barcode-window-gaussian/v1",
+  "featureNames": [
+    "dark_ratio",
+    "column_mean",
+    "column_std",
+    "transition_density",
+    "peak_ratio",
+    "run_count_norm",
+    "aspect_ratio",
+    "template_is_standard",
+    "template_is_simulacro_v1",
+    "template_is_simulacro_v2"
+  ],
+  "classOrder": [
+    "barcode",
+    "non_barcode"
+  ],
+  "featureMean": [
+    0.27810484,
+    0.27810484,
+    0.30561996,
+    0.04844796,
+    0.61852342,
+    0.63957745,
+    15.63578415,
+    0.0,
+    0.0,
+    1.0
+  ],
+  "featureStd": [
+    0.03856062,
+    0.03856062,
+    0.04216632,
+    1.65e-06,
+    0.08521489,
+    4.256e-05,
+    0.00057983,
+    1e-06,
+    1e-06,
+    1e-06
+  ],
+  "classStats": {
+    "barcode": {
+      "count": 320,
+      "mean": [
+        2.01837015,
+        2.01837087,
+        2.0088191,
+        1.00002801,
+        2.01961684,
+        -1.0000031,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "variance": [
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05
+      ],
+      "prior": 0.05882353
+    },
+    "non_barcode": {
+      "count": 5120,
+      "mean": [
+        -0.12615858,
+        -0.12615904,
+        -0.12553768,
+        1.00000298,
+        -0.12616608,
+        -1.00000024,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "variance": [
+        0.79075587,
+        0.79075581,
+        0.79435009,
+        0.05,
+        0.79158956,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05
+      ],
+      "prior": 0.94117647
+    }
+  },
+  "trainingSummary": {
+    "manifests": [
+      "/Volumes/JoralmoProSSD500/Documents/Proyectos/Evalio/apps/omr-vision-service/data/synthetic-simulacro-v2/manifest.json"
+    ],
+    "imageMode": "all",
+    "sourceSummaries": [
+      {
+        "source": "synthetic_manifest",
+        "imageMode": "all",
+        "positiveCount": 320,
+        "negativeCount": 5120,
+        "sampleCount": 5440
+      }
+    ],
+    "sampleCount": 5440
+  }
+}

@@ -290,8 +290,7 @@ export class StudentsService {
     );
 
     return {
-      message:
-        'Estudiantes importados correctamente.',
+      message: 'Estudiantes importados correctamente.',
       data: createdStudents.map((student) => this.toStudentItem(student)),
       meta: {
         received: normalizedRows.length,
@@ -367,7 +366,9 @@ export class StudentsService {
     });
 
     if (!course) {
-      throw new NotFoundException('No encontramos ese curso en esta organización.');
+      throw new NotFoundException(
+        'No encontramos ese curso en esta organización.',
+      );
     }
 
     return course;
@@ -452,9 +453,7 @@ export class StudentsService {
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === 'P2002'
     ) {
-      throw new ConflictException(
-        'Ya existe un estudiante con ese código.',
-      );
+      throw new ConflictException('Ya existe un estudiante con ese código.');
     }
 
     throw error;

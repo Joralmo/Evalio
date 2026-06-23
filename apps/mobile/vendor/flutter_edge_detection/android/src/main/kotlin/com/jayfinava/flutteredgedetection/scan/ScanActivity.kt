@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.*
+import android.widget.ImageView
 import androidx.annotation.RequiresApi
 import androidx.core.app.ActivityCompat
 import androidx.exifinterface.media.ExifInterface
@@ -46,20 +47,25 @@ class ScanActivity : BaseActivity(), IScanView.Proxy {
             Log.i("OpenCV", "OpenCV loaded Successfully!");
         }
 
+        val flashButton = findViewById<ImageView>(R.id.flash)
         findViewById<View>(R.id.shut).setOnClickListener {
             if (mPresenter.canShut) {
                 mPresenter.shut()
             }
         }
 
-        // to hide the flashLight button from  SDK versions which we do not handle the permission for!
-        findViewById<View>(R.id.flash).visibility = if
-                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Build.VERSION.SDK_INT <= Build.VERSION_CODES.TIRAMISU && baseContext.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH))
-            View.VISIBLE else
-                View.GONE
+        flashButton.visibility = if (
+            baseContext.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)
+        ) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
+        updateFlashButtonState(flashButton, enabled = mPresenter.isFlashEnabled)
 
-        findViewById<View>(R.id.flash).setOnClickListener {
+        flashButton.setOnClickListener {
             mPresenter.toggleFlash()
+            updateFlashButtonState(flashButton, enabled = mPresenter.isFlashEnabled)
         }
 
         val initialBundle = intent.getBundleExtra(EdgeDetectionHandler.INITIAL_BUNDLE) as Bundle
@@ -233,5 +239,14 @@ class ScanActivity : BaseActivity(), IScanView.Proxy {
             byteBuffer.write(buffer, 0, len)
         }
         return byteBuffer.toByteArray()
+    }
+
+    private fun updateFlashButtonState(button: ImageView, enabled: Boolean) {
+        button.alpha = if (enabled) 1.0F else 0.74F
+        button.contentDescription = if (enabled) {
+            "Flash encendido"
+        } else {
+            "Flash apagado"
+        }
     }
 }

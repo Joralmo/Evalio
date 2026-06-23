@@ -1,0 +1,118 @@
+{
+  "modelType": "barcode_window_classifier",
+  "version": "barcode-window-gaussian/v1",
+  "featureNames": [
+    "dark_ratio",
+    "column_mean",
+    "column_std",
+    "transition_density",
+    "peak_ratio",
+    "run_count_norm",
+    "aspect_ratio",
+    "template_is_standard",
+    "template_is_simulacro_v1",
+    "template_is_simulacro_v2"
+  ],
+  "classOrder": [
+    "barcode",
+    "non_barcode"
+  ],
+  "featureMean": [
+    0.23255779,
+    0.23255777,
+    0.25561225,
+    0.04215186,
+    0.59747279,
+    0.55644834,
+    15.63578415,
+    0.0,
+    0.0,
+    1.0
+  ],
+  "featureStd": [
+    0.10113064,
+    0.10113063,
+    0.10512184,
+    0.01404823,
+    0.18041523,
+    0.18543679,
+    0.00057983,
+    1e-06,
+    1e-06,
+    1e-06
+  ],
+  "classStats": {
+    "barcode": {
+      "count": 320,
+      "mean": [
+        0.34371611,
+        0.34371632,
+        0.37552685,
+        0.21938102,
+        0.56605363,
+        0.2191447,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "variance": [
+        0.8146351,
+        0.81463563,
+        0.81137717,
+        0.50682795,
+        0.42996293,
+        0.50682694,
+        0.05,
+        0.05,
+        0.05,
+        0.05
+      ],
+      "prior": 0.05882353
+    },
+    "non_barcode": {
+      "count": 5120,
+      "mean": [
+        -0.02147819,
+        -0.02147811,
+        -0.02347323,
+        -0.01360877,
+        -0.03533105,
+        -0.01384484,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "variance": [
+        1.00374663,
+        1.00374675,
+        1.00242364,
+        1.02768075,
+        1.0143671,
+        1.02767873,
+        0.05,
+        0.05,
+        0.05,
+        0.05
+      ],
+      "prior": 0.94117647
+    }
+  },
+  "trainingSummary": {
+    "manifests": [
+      "/Volumes/JoralmoProSSD500/Documents/Proyectos/Evalio/apps/omr-vision-service/data/experiments/demo-icfes-v2-cnn-20260313-1654/synthetic-simulacro-v2/manifest.json"
+    ],
+    "imageMode": "all",
+    "sourceSummaries": [
+      {
+        "source": "synthetic_manifest",
+        "imageMode": "all",
+        "positiveCount": 320,
+        "negativeCount": 5120,
+        "sampleCount": 5440
+      }
+    ],
+    "sampleCount": 5440
+  }
+}

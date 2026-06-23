@@ -39,37 +39,58 @@ export function LoginForm() {
   }
 
   async function submitLogin() {
-    const response = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(credentials),
-    });
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(credentials),
+      });
 
-    const payload = (await response.json().catch(() => null)) as
-      | { message?: string }
-      | null;
+      const payload = (await response.json().catch(() => null)) as
+        | { message?: string }
+        | null;
 
-    if (!response.ok) {
-      setError(payload?.message ?? "No fue posible iniciar sesión.");
-      return;
+      if (!response.ok) {
+        console.error("[login-form] Login request failed.", {
+          email: credentials.email,
+          status: response.status,
+          payload,
+        });
+        setError(payload?.message ?? "No fue posible iniciar sesión.");
+        return;
+      }
+
+      router.replace(nextPath);
+      router.refresh();
+    } catch (error) {
+      console.error("[login-form] Unexpected login request error.", {
+        email: credentials.email,
+        error:
+          error instanceof Error
+            ? {
+                name: error.name,
+                message: error.message,
+                stack: error.stack,
+              }
+            : error,
+      });
+      setError("No fue posible iniciar sesión.");
     }
-
-    router.replace(nextPath);
-    router.refresh();
   }
 
   return (
     <form
-      className="space-y-5 rounded-[1.75rem] border border-slate-200 bg-white p-6 shadow-sm"
+      className="space-y-5 rounded-[1.75rem] border p-6 shadow-[0_18px_48px_rgba(2,8,16,0.22)]"
+      style={{
+        borderColor: "rgba(76,139,247,0.16)",
+        backgroundColor: "rgba(16,32,54,0.66)",
+      }}
       onSubmit={handleSubmit}
     >
       <div className="space-y-2">
-        <label
-          className="text-sm font-medium text-slate-700"
-          htmlFor="email"
-        >
+        <label className="text-sm font-medium" htmlFor="email" style={{ color: "var(--brand-text-soft)" }}>
           Correo electrónico
         </label>
         <input
@@ -79,16 +100,13 @@ export function LoginForm() {
           required
           value={credentials.email}
           onChange={(event) => handleChange("email", event.target.value)}
-          className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-emerald-700 focus:ring-4 focus:ring-emerald-100"
+          className="w-full rounded-2xl border border-[#274363] bg-[#102036] px-4 py-3 text-sm text-white outline-none transition placeholder:text-[#64748b] focus:border-[#4c8bf7] focus:ring-4 focus:ring-[#4c8bf738]"
           placeholder="profesor@evalio.test"
         />
       </div>
 
       <div className="space-y-2">
-        <label
-          className="text-sm font-medium text-slate-700"
-          htmlFor="password"
-        >
+        <label className="text-sm font-medium" htmlFor="password" style={{ color: "var(--brand-text-soft)" }}>
           Contraseña
         </label>
         <input
@@ -98,13 +116,20 @@ export function LoginForm() {
           required
           value={credentials.password}
           onChange={(event) => handleChange("password", event.target.value)}
-          className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-emerald-700 focus:ring-4 focus:ring-emerald-100"
+          className="w-full rounded-2xl border border-[#274363] bg-[#102036] px-4 py-3 text-sm text-white outline-none transition placeholder:text-[#64748b] focus:border-[#4c8bf7] focus:ring-4 focus:ring-[#4c8bf738]"
           placeholder="Ingresa tu contraseña"
         />
       </div>
 
       {error ? (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <div
+          className="rounded-2xl border px-4 py-3 text-sm"
+          style={{
+            borderColor: "rgba(248,113,113,0.32)",
+            backgroundColor: "var(--brand-danger-surface)",
+            color: "var(--brand-danger-text)",
+          }}
+        >
           {error}
         </div>
       ) : null}
@@ -112,12 +137,12 @@ export function LoginForm() {
       <button
         type="submit"
         disabled={isPending}
-        className="inline-flex w-full items-center justify-center rounded-2xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+        className="inline-flex w-full items-center justify-center rounded-2xl bg-[#4c8bf7] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#3b78de] disabled:cursor-not-allowed disabled:opacity-60"
       >
         {isPending ? "Ingresando..." : "Entrar al panel"}
       </button>
 
-      <p className="text-xs leading-5 text-slate-500">
+      <p className="text-xs leading-5" style={{ color: "var(--brand-text-muted)" }}>
         Tu acceso se mantiene de forma segura mientras usas el panel.
       </p>
     </form>

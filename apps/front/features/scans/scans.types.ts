@@ -2,6 +2,9 @@ import type {
   AnswerOption,
   ExamCourseItem,
   ExamStatus,
+  ExamSessionConfig,
+  ExamTemplateType,
+  ExamType,
 } from "@/features/exams/exams.types";
 
 export type ScanStatus =
@@ -43,8 +46,11 @@ export interface ScanExamSummary {
   id: string;
   title: string;
   status: ExamStatus;
+  type?: ExamType;
+  templateType?: ExamTemplateType;
   totalQuestions?: number;
   optionsCount?: number;
+  sessionConfig?: ExamSessionConfig | null;
   course: ExamCourseItem;
 }
 

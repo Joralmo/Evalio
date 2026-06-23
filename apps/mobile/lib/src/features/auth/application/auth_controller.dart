@@ -38,7 +38,13 @@ class AuthController extends ChangeNotifier {
       final user = await repository.getCurrentUser(storedToken);
       _session = AuthSession(token: storedToken, user: user);
       _status = AuthStatus.authenticated;
-    } catch (_) {
+      debugPrint('[Evalio.AuthController] Sesion restaurada correctamente.');
+    } catch (error, stackTrace) {
+      debugPrint(
+        '[Evalio.AuthController] No se pudo restaurar la sesion: '
+        '${error.runtimeType}: $error',
+      );
+      debugPrint('[Evalio.AuthController] stackTrace=$stackTrace');
       await repository.clearStoredSession();
       _session = null;
       _status = AuthStatus.unauthenticated;
@@ -50,17 +56,30 @@ class AuthController extends ChangeNotifier {
   Future<bool> login({required String email, required String password}) async {
     _isBusy = true;
     _errorMessage = null;
+    debugPrint(
+      '[Evalio.AuthController] Iniciando login para ${email.trim().toLowerCase()}',
+    );
     notifyListeners();
 
     try {
       _session = await repository.login(email: email, password: password);
       _status = AuthStatus.authenticated;
+      debugPrint('[Evalio.AuthController] Login completado correctamente.');
       return true;
     } on ApiClientException catch (error) {
+      debugPrint(
+        '[Evalio.AuthController] Login fallido con ApiClientException: '
+        'status=${error.statusCode} message=${error.message} payload=${error.payload}',
+      );
       _errorMessage = error.message;
       _status = AuthStatus.unauthenticated;
       return false;
-    } catch (_) {
+    } catch (error, stackTrace) {
+      debugPrint(
+        '[Evalio.AuthController] Login fallo con error inesperado: '
+        '${error.runtimeType}: $error',
+      );
+      debugPrint('[Evalio.AuthController] stackTrace=$stackTrace');
       _errorMessage = 'No fue posible iniciar sesión en este momento.';
       _status = AuthStatus.unauthenticated;
       return false;

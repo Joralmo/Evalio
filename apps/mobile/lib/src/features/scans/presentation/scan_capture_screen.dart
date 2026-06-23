@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -68,7 +70,7 @@ class ScanCaptureScreen extends StatefulWidget {
 
 class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
   static const _normalizedFailureMessage =
-      'No fue posible escanear y corregir la hoja automáticamente.';
+      'No pudimos preparar la imagen para revisarla.';
 
   final DocumentScanService _documentScanService = const DocumentScanService();
   late final OmrAnalysisRepository _omrAnalysisRepository;
@@ -118,16 +120,68 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
     }
   }
 
-  void _confirmCapture() {
+  Future<void> _confirmCapture() async {
     final preview = _preview;
     if (preview == null || _isAnalyzingPreview) {
       return;
     }
 
+    final recognizedSheet = _findRecognizedExamSheet(
+      preview.localOmrResult,
+      widget.examSheets,
+    );
+
+    if (recognizedSheet?.hasFinalResult ?? false) {
+      final shouldContinue =
+          await showDialog<bool>(
+            context: context,
+            builder: (context) {
+              final studentName = recognizedSheet!.student.fullName.isNotEmpty
+                  ? recognizedSheet.student.fullName
+                  : 'este estudiante';
+
+              return AlertDialog(
+                backgroundColor: const Color(0xFF0F172A),
+                title: const Text(
+                  'Esta hoja ya aparece guardada',
+                  style: TextStyle(color: Colors.white),
+                ),
+                content: Text(
+                  'La hoja de $studentName ya aparece como ${recognizedSheet.statusLabel.toLowerCase()}. '
+                  'Si continúas, podrías guardar una copia repetida. '
+                  '¿Deseas continuar de todos modos?',
+                  style: const TextStyle(
+                    color: Color(0xFFCBD5E1),
+                    height: 1.45,
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: const Text('Volver'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFF59E0B),
+                    ),
+                    child: const Text('Guardar igual'),
+                  ),
+                ],
+              );
+            },
+          ) ??
+          false;
+
+      if (!shouldContinue || !mounted) {
+        return;
+      }
+    }
+
     Navigator.of(context).pop(
       CapturedScanDraft(
         examId: widget.exam.id,
-        examTitle: widget.exam.title,
+        examTitle: widget.exam.displayTitle,
         imagePath: preview.imagePath,
         capturedAt: preview.capturedAt,
         captureMethod: preview.captureMethod,
@@ -149,8 +203,8 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
     });
 
     try {
-      final normalizedImagePath =
-          await _documentScanService.scanAndNormalizeDocument();
+      final normalizedImagePath = await _documentScanService
+          .scanAndNormalizeDocument();
 
       if (!mounted) {
         return;
@@ -220,6 +274,7 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
         token: widget.authToken,
         exam: widget.exam,
         imagePath: imagePath,
+        isNormalized: isNormalized,
         answerKey: widget.answerKey,
         examSheets: widget.examSheets,
       );
@@ -248,8 +303,10 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
 
   LocalOmrResult _buildFailedOmrResult(Object error) {
     final message = error is ApiClientException
-        ? error.message
-        : 'No fue posible analizar la hoja con el servicio OMR.';
+        ? (cleanUserFacingText(error.message).isEmpty
+              ? 'No pudimos revisar esta hoja.'
+              : cleanUserFacingText(error.message))
+        : 'No pudimos revisar esta hoja.';
 
     return LocalOmrResult(
       totalQuestions: widget.exam.totalQuestions,
@@ -261,9 +318,7 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
       multipleCount: 0,
       requiresManualReview: true,
       isReliableForGrading: false,
-      reviewReasons: <String>[
-        'El servicio de lectura OMR no respondió correctamente.',
-      ],
+      reviewReasons: <String>['No pudimos completar la revisión automática.'],
       answers: List<LocalOmrAnswer>.generate(
         widget.exam.totalQuestions,
         (index) => LocalOmrAnswer(
@@ -275,7 +330,8 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
       overlayMarks: const <LocalOmrOverlayMark>[],
       identityConfidence: 0,
       score: 0,
-      maxScore: widget.answerKey?.answers.fold<double>(
+      maxScore:
+          widget.answerKey?.answers.fold<double>(
             0,
             (total, entry) => total + entry.scoreWeight,
           ) ??
@@ -301,9 +357,57 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
           isNormalized: preview.isNormalized,
           localOmrResult: preview.localOmrResult,
           answerKey: widget.answerKey,
+          examSheets: widget.examSheets,
         ),
       ),
     );
+  }
+
+  Future<void> _editDetectedAnswer(LocalOmrAnswer answer) async {
+    final preview = _preview;
+    final result = preview?.localOmrResult;
+    if (preview == null || result == null || _isAnalyzingPreview) {
+      return;
+    }
+
+    final selection = await showModalBottomSheet<_ManualAnswerSelection>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => _ManualAnswerEditorSheet(
+        answer: answer,
+        exam: widget.exam,
+        answerKey: widget.answerKey,
+      ),
+    );
+
+    if (!mounted || selection == null) {
+      return;
+    }
+
+    final updatedResult = _buildManuallyEditedResult(
+      result: result,
+      exam: widget.exam,
+      answerKey: widget.answerKey,
+      questionNumber: answer.questionNumber,
+      selectedOption: selection.selectedOption,
+    );
+
+    if (updatedResult == result) {
+      return;
+    }
+
+    setState(() {
+      _preview = preview.copyWith(localOmrResult: updatedResult);
+    });
+
+    final statusMessage = selection.selectedOption == null
+        ? 'La pregunta ${answer.questionNumber} quedó en blanco.'
+        : 'La pregunta ${answer.questionNumber} quedó en ${selection.selectedOption}.';
+
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(statusMessage)));
   }
 
   @override
@@ -313,7 +417,7 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFF020617),
       appBar: AppBar(
-        title: Text(preview == null ? 'Escanear hoja' : 'Resultado del escaneo'),
+        title: Text(preview == null ? 'Tomar foto' : 'Revisión de la hoja'),
         backgroundColor: const Color(0xFF020617),
         foregroundColor: Colors.white,
         actions: [
@@ -321,7 +425,7 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
             onPressed: preview != null
                 ? _openExpandedPreview
                 : (_isLaunchingAssistedScanner ? null : _launchAssistedScanner),
-            tooltip: preview != null ? 'Expandir hoja' : 'Escáner asistido',
+            tooltip: preview != null ? 'Ver hoja completa' : 'Abrir cámara',
             icon: preview != null
                 ? const Icon(Icons.open_in_full_rounded)
                 : _isLaunchingAssistedScanner
@@ -342,11 +446,7 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFF020617),
-              Color(0xFF07111E),
-              Color(0xFF07161C),
-            ],
+            colors: [Color(0xFF020617), Color(0xFF07111E), Color(0xFF07161C)],
           ),
         ),
         child: SafeArea(
@@ -359,9 +459,11 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
                   localOmrResult: preview.localOmrResult,
                   answerKey: widget.answerKey,
                   exam: widget.exam,
+                  examSheets: widget.examSheets,
                   onConfirm: _confirmCapture,
                   onRepeat: _discardCapture,
                   onExpandPreview: _openExpandedPreview,
+                  onEditAnswer: _editDetectedAnswer,
                 )
               : _buildAssistedScannerBody(),
         ),
@@ -402,7 +504,7 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
             ),
             const SizedBox(height: 20),
             Text(
-              'Escáner asistido',
+              'Cámara guiada',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                 color: Colors.white,
@@ -411,11 +513,12 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
             ),
             const SizedBox(height: 10),
             Text(
-              'Usa la captura guiada para detectar bordes, corregir la hoja y mejorar la lectura OMR.',
+              'Usa la cámara guiada para acomodar la hoja y obtener una lectura más clara.',
               textAlign: TextAlign.center,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyLarge?.copyWith(color: Colors.white70, height: 1.45),
+              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                color: Colors.white70,
+                height: 1.45,
+              ),
             ),
             const SizedBox(height: 24),
             SizedBox(
@@ -430,7 +533,7 @@ class _ScanCaptureScreenState extends State<ScanCaptureScreen> {
                   ),
                 ),
                 icon: const Icon(Icons.document_scanner_outlined),
-                label: const Text('Abrir escáner asistido'),
+                label: const Text('Abrir cámara guiada'),
               ),
             ),
           ],
@@ -449,9 +552,11 @@ class _CapturedPreview extends StatelessWidget {
     required this.localOmrResult,
     required this.answerKey,
     required this.exam,
+    required this.examSheets,
     required this.onConfirm,
     required this.onRepeat,
     required this.onExpandPreview,
+    required this.onEditAnswer,
   });
 
   final String imagePath;
@@ -461,16 +566,27 @@ class _CapturedPreview extends StatelessWidget {
   final LocalOmrResult? localOmrResult;
   final MobileExamAnswerKey? answerKey;
   final MobileExam exam;
-  final VoidCallback onConfirm;
+  final List<MobileExamSheet> examSheets;
+  final Future<void> Function() onConfirm;
   final Future<void> Function() onRepeat;
   final VoidCallback onExpandPreview;
+  final ValueChanged<LocalOmrAnswer> onEditAnswer;
 
   @override
   Widget build(BuildContext context) {
     final previewSummary = isNormalized
-        ? 'Imagen normalizada y ajustada.'
-        : 'Imagen pendiente de corrección automática.';
+        ? 'Imagen lista para revisión.'
+        : 'Imagen pendiente de ajuste.';
     final canShowOverlay = _canShowOverlay(localOmrResult, exam);
+    final simulacroReview = _buildSimulacroReview(
+      result: localOmrResult,
+      exam: exam,
+      answerKey: answerKey,
+    );
+    final recognizedSheet = _findRecognizedExamSheet(
+      localOmrResult,
+      examSheets,
+    );
 
     return Column(
       children: [
@@ -487,11 +603,19 @@ class _CapturedPreview extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 _IdentityOverviewCard(result: localOmrResult, exam: exam),
+                if (recognizedSheet?.hasFinalResult ?? false) ...[
+                  const SizedBox(height: 16),
+                  _DuplicateResultWarningCard(sheet: recognizedSheet!),
+                ],
                 const SizedBox(height: 16),
                 _ReadingStatusCard(
                   result: localOmrResult,
                   isAnalyzing: isAnalyzing,
                 ),
+                if (simulacroReview != null) ...[
+                  const SizedBox(height: 16),
+                  _SimulacroBreakdownCard(review: simulacroReview),
+                ],
                 const SizedBox(height: 24),
                 _SectionHeader(
                   title: 'Vista previa',
@@ -505,7 +629,7 @@ class _CapturedPreview extends StatelessWidget {
                   answerKey: answerKey,
                   exam: exam,
                   previewSummary:
-                      'Examen: ${exam.title}\nOrigen: ${captureMethod.label}\n$previewSummary',
+                      'Evaluacion: ${exam.displayTitle}\nOrigen: ${captureMethod.label}\n$previewSummary',
                   showOverlay: canShowOverlay,
                   onTap: onExpandPreview,
                 ),
@@ -517,6 +641,7 @@ class _CapturedPreview extends StatelessWidget {
                   answerKey: answerKey,
                   exam: exam,
                   showOverlayLegend: canShowOverlay,
+                  onAnswerTap: onEditAnswer,
                 ),
               ],
             ),
@@ -532,9 +657,9 @@ class _CapturedPreview extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.white,
                     side: const BorderSide(color: Color(0xFF3B82F6)),
-                    backgroundColor: const Color(0xFF020617).withValues(
-                      alpha: 0.42,
-                    ),
+                    backgroundColor: const Color(
+                      0xFF020617,
+                    ).withValues(alpha: 0.42),
                     padding: const EdgeInsets.symmetric(vertical: 18),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(22),
@@ -547,7 +672,7 @@ class _CapturedPreview extends StatelessWidget {
               const SizedBox(width: 16),
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: isAnalyzing ? null : onConfirm,
+                  onPressed: isAnalyzing ? null : () => onConfirm(),
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFF4C8BF7),
                     padding: const EdgeInsets.symmetric(vertical: 18),
@@ -575,6 +700,7 @@ class _ExpandedScanPreviewScreen extends StatelessWidget {
     required this.isNormalized,
     required this.localOmrResult,
     required this.answerKey,
+    required this.examSheets,
   });
 
   final String imagePath;
@@ -583,10 +709,15 @@ class _ExpandedScanPreviewScreen extends StatelessWidget {
   final bool isNormalized;
   final LocalOmrResult? localOmrResult;
   final MobileExamAnswerKey? answerKey;
+  final List<MobileExamSheet> examSheets;
 
   @override
   Widget build(BuildContext context) {
     final canShowOverlay = _canShowOverlay(localOmrResult, exam);
+    final recognizedSheet = _findRecognizedExamSheet(
+      localOmrResult,
+      examSheets,
+    );
 
     return Scaffold(
       backgroundColor: const Color(0xFF020617),
@@ -600,11 +731,7 @@ class _ExpandedScanPreviewScreen extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              Color(0xFF020617),
-              Color(0xFF07111E),
-              Color(0xFF07161C),
-            ],
+            colors: [Color(0xFF020617), Color(0xFF07111E), Color(0xFF07161C)],
           ),
         ),
         child: SafeArea(
@@ -622,28 +749,30 @@ class _ExpandedScanPreviewScreen extends StatelessWidget {
                       children: [
                         Text(
                           'Hoja ampliada',
-                          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                              ),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           canShowOverlay
-                              ? 'Pellizca para acercar y revisar la hoja completa con marcas.'
-                              : 'La hoja se muestra completa. Las marcas aparecerán cuando haya detecciones.',
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: Colors.white70,
-                            height: 1.35,
-                          ),
+                              ? 'Pellizca para acercar y revisar la hoja completa con respuestas resaltadas.'
+                              : 'La hoja se muestra completa. Las marcas aparecerán cuando haya resultados disponibles.',
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: Colors.white70, height: 1.35),
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          '${captureMethod.label} · ${isNormalized ? 'Imagen corregida' : 'Imagen pendiente de corrección'}',
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: const Color(0xFF94A3B8),
-                          ),
+                          '${captureMethod.label} · ${isNormalized ? 'Imagen ajustada' : 'Imagen pendiente de ajuste'}',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: const Color(0xFF94A3B8)),
                         ),
+                        if (recognizedSheet?.hasFinalResult ?? false) ...[
+                          const SizedBox(height: 10),
+                          _InlineDuplicateWarning(sheet: recognizedSheet!),
+                        ],
                         const SizedBox(height: 14),
                         Expanded(
                           child: ClipRRect(
@@ -744,11 +873,7 @@ class _ResultSurface extends StatelessWidget {
 }
 
 class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({
-    required this.title,
-    this.actionLabel,
-    this.onAction,
-  });
+  const _SectionHeader({required this.title, this.actionLabel, this.onAction});
 
   final String title;
   final String? actionLabel;
@@ -817,7 +942,7 @@ class _ScoreOverviewCard extends StatelessWidget {
               : ((result?.totalQuestions ?? exam.totalQuestions) <= 0
                     ? 0.0
                     : (result?.detectedCount ?? 0) /
-                        (result?.totalQuestions ?? exam.totalQuestions)));
+                          (result?.totalQuestions ?? exam.totalQuestions)));
 
     return _ResultSurface(
       accentColor: const Color(0xFF4C8BF7),
@@ -829,11 +954,13 @@ class _ScoreOverviewCard extends StatelessWidget {
               children: [
                 Text(
                   isAnalyzing
-                      ? 'ANALIZANDO LA HOJA'
+                      ? 'REVISANDO LA HOJA'
                       : (hasScore
-                            ? (result!.isReliableForGrading
-                                  ? 'CALIFICACIÓN TOTAL'
-                                  : 'PUNTAJE PARCIAL')
+                            ? (exam.isSimulacro
+                                  ? 'RESULTADO TOTAL'
+                                  : (result!.isReliableForGrading
+                                        ? 'RESULTADO ACTUAL'
+                                        : 'RESULTADO PARCIAL'))
                             : 'LECTURA PRELIMINAR'),
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     color: const Color(0xFF60A5FA),
@@ -847,17 +974,19 @@ class _ScoreOverviewCard extends StatelessWidget {
                     children: [
                       TextSpan(
                         text: displayValue,
-                        style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
-                        ),
+                        style: Theme.of(context).textTheme.displaySmall
+                            ?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                            ),
                       ),
                       TextSpan(
                         text: ' / $displayTotal',
-                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                          color: const Color(0xFF94A3B8),
-                          fontWeight: FontWeight.w500,
-                        ),
+                        style: Theme.of(context).textTheme.headlineSmall
+                            ?.copyWith(
+                              color: const Color(0xFF94A3B8),
+                              fontWeight: FontWeight.w500,
+                            ),
                       ),
                     ],
                   ),
@@ -865,15 +994,17 @@ class _ScoreOverviewCard extends StatelessWidget {
                 const SizedBox(height: 10),
                 Text(
                   isAnalyzing
-                      ? 'Leyendo respuestas, buscando la hoja y preparando la vista previa.'
+                      ? 'Estamos revisando las respuestas y preparando la vista previa.'
                       : (hasScore
-                            ? (result?.isReliableForGrading ?? false
-                                  ? '${result?.correctCount ?? 0} correctas · ${result?.incorrectCount ?? 0} incorrectas'
-                                  : '${result?.correctCount ?? 0} correctas detectadas · ${result?.incorrectCount ?? 0} incorrectas detectadas')
-                            : '${result?.detectedCount ?? 0} respuestas detectadas por el servicio OMR'),
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Colors.white70,
-                  ),
+                            ? (exam.isSimulacro
+                                  ? '${result?.correctCount ?? 0} aciertos totales · ${result?.incorrectCount ?? 0} por corregir'
+                                  : ((result?.isReliableForGrading ?? false)
+                                        ? '${result?.correctCount ?? 0} correctas · ${result?.incorrectCount ?? 0} incorrectas'
+                                        : '${result?.correctCount ?? 0} correctas confirmadas · ${result?.incorrectCount ?? 0} por revisar'))
+                            : '${result?.detectedCount ?? 0} respuestas encontradas'),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodyMedium?.copyWith(color: Colors.white70),
                 ),
               ],
             ),
@@ -887,19 +1018,18 @@ class _ScoreOverviewCard extends StatelessWidget {
 }
 
 class _IdentityOverviewCard extends StatelessWidget {
-  const _IdentityOverviewCard({
-    required this.result,
-    required this.exam,
-  });
+  const _IdentityOverviewCard({required this.result, required this.exam});
 
   final LocalOmrResult? result;
   final MobileExam exam;
 
   @override
   Widget build(BuildContext context) {
+    final recognizedStudentName = result?.recognizedStudentName?.trim();
+    final recognizedStudentCode = result?.recognizedStudentCode?.trim();
+    final recognizedSheetCode = result?.recognizedSheetCode?.trim();
     final hasRecognizedStudent =
-        result?.recognizedStudentName != null &&
-        result!.recognizedStudentName!.trim().isNotEmpty;
+        recognizedStudentName != null && recognizedStudentName.isNotEmpty;
 
     return _ResultSurface(
       accentColor: hasRecognizedStudent
@@ -914,16 +1044,17 @@ class _IdentityOverviewCard extends StatelessWidget {
               shape: BoxShape.circle,
               color: const Color(0xFF1E3A5F).withValues(alpha: 0.52),
               border: Border.all(
-                color: (hasRecognizedStudent
-                        ? const Color(0xFF60A5FA)
-                        : const Color(0xFFF59E0B))
-                    .withValues(alpha: 0.55),
+                color:
+                    (hasRecognizedStudent
+                            ? const Color(0xFF60A5FA)
+                            : const Color(0xFFF59E0B))
+                        .withValues(alpha: 0.55),
               ),
             ),
             child: Icon(
               hasRecognizedStudent
                   ? Icons.person_rounded
-                  : Icons.qr_code_scanner_rounded,
+                  : Icons.assignment_ind_rounded,
               size: 36,
               color: hasRecognizedStudent
                   ? const Color(0xFF60A5FA)
@@ -937,10 +1068,11 @@ class _IdentityOverviewCard extends StatelessWidget {
               children: [
                 Text(
                   hasRecognizedStudent
-                      ? result!.recognizedStudentName!
-                      : (result?.recognizedSheetCode != null
-                            ? 'Hoja sin coincidencia'
-                            : 'Hoja pendiente de identificar'),
+                      ? recognizedStudentName
+                      : (recognizedSheetCode != null &&
+                                recognizedSheetCode.isNotEmpty
+                            ? 'Estudiante por confirmar'
+                            : 'Estudiante pendiente'),
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                     color: Colors.white,
                     fontWeight: FontWeight.w700,
@@ -949,10 +1081,12 @@ class _IdentityOverviewCard extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   hasRecognizedStudent
-                      ? 'ID: ${result!.recognizedStudentCode ?? 'sin código'} • ${exam.title}'
-                      : (result?.recognizedSheetCode != null
-                            ? 'Código leído: ${result!.recognizedSheetCode}'
-                            : 'Mantén visible el barcode para asignar la nota al estudiante.'),
+                      ? ((recognizedStudentCode ?? '').isEmpty
+                            ? exam.displayTitle
+                            : 'Código del estudiante: $recognizedStudentCode · ${exam.displayTitle}')
+                      : ((recognizedSheetCode ?? '').isNotEmpty
+                            ? 'Referencia de la hoja: $recognizedSheetCode'
+                            : 'Procura que el código de la hoja se vea completo para identificar al estudiante.'),
                   style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                     color: const Color(0xFF94A3B8),
                     height: 1.35,
@@ -961,7 +1095,7 @@ class _IdentityOverviewCard extends StatelessWidget {
                 if ((result?.identityConfidence ?? 0) > 0) ...[
                   const SizedBox(height: 10),
                   Text(
-                    'Confianza de identificación: ${((result!.identityConfidence).clamp(0, 1) * 100).round()}%',
+                    'Coincidencia del estudiante: ${((result!.identityConfidence).clamp(0, 1) * 100).round()}%',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: const Color(0xFFBFDBFE),
                       fontWeight: FontWeight.w600,
@@ -978,10 +1112,7 @@ class _IdentityOverviewCard extends StatelessWidget {
 }
 
 class _ReadingStatusCard extends StatelessWidget {
-  const _ReadingStatusCard({
-    required this.result,
-    required this.isAnalyzing,
-  });
+  const _ReadingStatusCard({required this.result, required this.isAnalyzing});
 
   final LocalOmrResult? result;
   final bool isAnalyzing;
@@ -996,31 +1127,30 @@ class _ReadingStatusCard extends StatelessWidget {
     if (isAnalyzing) {
       icon = Icons.pending_actions_rounded;
       accentColor = const Color(0xFF4C8BF7);
-      title = 'Procesando con el servicio OMR';
-      body =
-          'Estamos detectando respuestas, leyendo la hoja y preparando la vista preliminar.';
+      title = 'Preparando resultados';
+      body = 'Estamos revisando las respuestas y organizando la vista previa.';
     } else if (result?.failureMessage != null) {
       icon = Icons.error_outline_rounded;
       accentColor = const Color(0xFFEF4444);
-      title = 'No se pudo completar la lectura';
+      title = 'No pudimos revisar esta hoja';
       body = result!.failureMessage!;
     } else if (result == null) {
       icon = Icons.info_outline_rounded;
       accentColor = const Color(0xFF4C8BF7);
       title = 'Vista previa lista';
-      body = 'La hoja está lista para confirmarse o volver a escanearse.';
+      body = 'La hoja está lista para confirmarse o volver a fotografiarse.';
     } else if (!result!.isReliableForGrading || result!.requiresManualReview) {
       icon = Icons.warning_amber_rounded;
       accentColor = const Color(0xFFF59E0B);
-      title = 'Lectura parcial detectada';
+      title = 'Revisión recomendada';
       body =
-          'Verifica las respuestas marcadas o vuelve a capturar para mayor precisión.';
+          'Revisa las respuestas marcadas o toma otra foto para mejorar la lectura.';
     } else {
       icon = Icons.verified_rounded;
       accentColor = const Color(0xFF22C55E);
-      title = 'Lectura preliminar consistente';
+      title = 'Lectura clara';
       body =
-          'El servicio OMR detectó suficientes respuestas para darte una vista preliminar confiable.';
+          'Encontramos suficientes respuestas para mostrarte un resultado confiable.';
     }
 
     return _ResultSurface(
@@ -1070,6 +1200,85 @@ class _ReadingStatusCard extends StatelessWidget {
   }
 }
 
+class _DuplicateResultWarningCard extends StatelessWidget {
+  const _DuplicateResultWarningCard({required this.sheet});
+
+  final MobileExamSheet sheet;
+
+  @override
+  Widget build(BuildContext context) {
+    final studentName = sheet.student.fullName.isNotEmpty
+        ? sheet.student.fullName
+        : 'este estudiante';
+
+    return _ResultSurface(
+      accentColor: const Color(0xFFF97316),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.assignment_late_rounded,
+            size: 32,
+            color: Color(0xFFF97316),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Esta hoja ya aparece revisada',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    color: const Color(0xFFF97316),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '$studentName ya aparece como ${sheet.statusLabel.toLowerCase()}. '
+                  'Si guardas esta foto, podría repetirse el registro.',
+                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                    color: Colors.white70,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InlineDuplicateWarning extends StatelessWidget {
+  const _InlineDuplicateWarning({required this.sheet});
+
+  final MobileExamSheet sheet;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF97316).withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFFF97316).withValues(alpha: 0.4),
+        ),
+      ),
+      child: Text(
+        'Atención: esta hoja ya aparece como ${sheet.statusLabel.toLowerCase()}.',
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: const Color(0xFFFED7AA),
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
 class _PreviewSheetCard extends StatelessWidget {
   const _PreviewSheetCard({
     required this.imagePath,
@@ -1109,10 +1318,7 @@ class _PreviewSheetCard extends StatelessWidget {
                   gradient: const LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [
-                      Color(0xFF13263E),
-                      Color(0xFF0B1525),
-                    ],
+                    colors: [Color(0xFF13263E), Color(0xFF0B1525)],
                   ),
                 ),
                 padding: const EdgeInsets.all(14),
@@ -1144,12 +1350,13 @@ class _PreviewSheetCard extends StatelessWidget {
                         Expanded(
                           child: Text(
                             showOverlay
-                                ? 'Ver hoja completa con marcas y respuestas detectadas'
-                                : 'Ver hoja completa y continuar con la revisión',
-                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w600,
-                            ),
+                                ? 'Ver hoja completa con respuestas resaltadas'
+                                : 'Ver hoja completa y seguir revisando',
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                ),
                           ),
                         ),
                       ],
@@ -1165,6 +1372,16 @@ class _PreviewSheetCard extends StatelessWidget {
                   height: 1.5,
                 ),
               ),
+              if (localOmrResult?.hasManualOverrides ?? false) ...[
+                const SizedBox(height: 10),
+                Text(
+                  'Tus ajustes manuales ya se reflejan en la lista y en el puntaje. La imagen mantiene la lectura original.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: const Color(0xFFBFDBFE),
+                    height: 1.4,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -1179,12 +1396,14 @@ class _DetectedAnswersSection extends StatelessWidget {
     required this.answerKey,
     required this.exam,
     required this.showOverlayLegend,
+    this.onAnswerTap,
   });
 
   final LocalOmrResult? result;
   final MobileExamAnswerKey? answerKey;
   final MobileExam exam;
   final bool showOverlayLegend;
+  final ValueChanged<LocalOmrAnswer>? onAnswerTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1192,15 +1411,30 @@ class _DetectedAnswersSection extends StatelessWidget {
       return _ResultSurface(
         accentColor: const Color(0xFF334155),
         child: Text(
-          'Todavía no hay respuestas detectadas para mostrar.',
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: Colors.white70,
-          ),
+          'Aún no hay respuestas para mostrar.',
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(color: Colors.white70),
         ),
       );
     }
 
+    final simulacroReview = _buildSimulacroReview(
+      result: result,
+      exam: exam,
+      answerKey: answerKey,
+    );
+    if (simulacroReview != null) {
+      return _SimulacroDetectedAnswersSection(
+        result: result!,
+        review: simulacroReview,
+        showOverlayLegend: showOverlayLegend,
+        onAnswerTap: onAnswerTap,
+      );
+    }
+
     final orderedAnswers = _buildOrderedAnswers(result!, exam.totalQuestions);
+    final isWide = MediaQuery.sizeOf(context).width >= 460;
 
     return _ResultSurface(
       accentColor: const Color(0xFF1D4ED8),
@@ -1213,7 +1447,7 @@ class _DetectedAnswersSection extends StatelessWidget {
             children: [
               if (answerKey == null)
                 const _LegendPill(
-                  label: 'Sin respuestas correctas cargadas',
+                  label: 'Sin clave de respuestas',
                   color: Color(0xFF38BDF8),
                 ),
               _LegendPill(
@@ -1225,7 +1459,8 @@ class _DetectedAnswersSection extends StatelessWidget {
                 color: const Color(0xFF64748B),
               ),
               _LegendPill(
-                label: 'Dudosas ${result!.ambiguousCount + result!.multipleCount}',
+                label:
+                    'Dudosas ${result!.ambiguousCount + result!.multipleCount}',
                 color: const Color(0xFFF59E0B),
               ),
             ],
@@ -1237,10 +1472,28 @@ class _DetectedAnswersSection extends StatelessWidget {
               runSpacing: 10,
               children: const [
                 _LegendPill(label: 'Verde: correcta', color: Color(0xFF22C55E)),
-                _LegendPill(label: 'Rojo: incorrecta', color: Color(0xFFEF4444)),
-                _LegendPill(label: 'Amarillo: dudosa', color: Color(0xFFF59E0B)),
+                _LegendPill(
+                  label: 'Rojo: incorrecta',
+                  color: Color(0xFFEF4444),
+                ),
+                _LegendPill(
+                  label: 'Amarillo: dudosa',
+                  color: Color(0xFFF59E0B),
+                ),
                 _LegendPill(label: 'Azul: detectada', color: Color(0xFF38BDF8)),
               ],
+            ),
+          ],
+          if (onAnswerTap != null) ...[
+            const SizedBox(height: 14),
+            Text(
+              result!.hasManualOverrides
+                  ? 'Toca una respuesta para volver a ajustarla. La lista ya refleja tus cambios.'
+                  : 'Toca una respuesta para corregirla antes de guardar, sin repetir la foto.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: const Color(0xFFBFDBFE),
+                height: 1.4,
+              ),
             ),
           ],
           const SizedBox(height: 16),
@@ -1249,18 +1502,20 @@ class _DetectedAnswersSection extends StatelessWidget {
             physics: const NeverScrollableScrollPhysics(),
             itemCount: orderedAnswers.length,
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: MediaQuery.sizeOf(context).width >= 460 ? 4 : 3,
+              crossAxisCount: isWide ? 4 : 3,
               mainAxisSpacing: 12,
               crossAxisSpacing: 12,
-              childAspectRatio: MediaQuery.sizeOf(context).width >= 460
-                  ? 0.86
-                  : 0.72,
+              mainAxisExtent: isWide ? 174 : 188,
             ),
             itemBuilder: (context, index) {
               final answer = orderedAnswers[index];
               return _AnswerTile(
                 answer: answer,
                 style: _answerStyle(answer),
+                onTap: onAnswerTap == null ? null : () => onAnswerTap!(answer),
+                isManuallyEdited: result!.manuallyEditedQuestions.contains(
+                  answer.questionNumber,
+                ),
               );
             },
           ),
@@ -1274,67 +1529,544 @@ class _AnswerTile extends StatelessWidget {
   const _AnswerTile({
     required this.answer,
     required this.style,
+    this.onTap,
+    this.isManuallyEdited = false,
   });
 
   final LocalOmrAnswer answer;
   final _AnswerStyle style;
+  final VoidCallback? onTap;
+  final bool isManuallyEdited;
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: style.color.withValues(alpha: 0.34)),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            style.color.withValues(alpha: 0.12),
-            const Color(0xFF0F172A).withValues(alpha: 0.88),
-          ],
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: style.color.withValues(alpha: 0.34)),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                style.color.withValues(alpha: 0.12),
+                const Color(0xFF0F172A).withValues(alpha: 0.88),
+              ],
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.start,
+              children: [
+                Text(
+                  answer.questionNumber.toString().padLeft(2, '0'),
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    color: const Color(0xFF94A3B8),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: style.color,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    answer.selectedOption ?? '-',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: Center(
+                    child: Text(
+                      style.label,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                        height: 1.05,
+                      ),
+                    ),
+                  ),
+                ),
+                if (isManuallyEdited) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1D4ED8).withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: const Color(0xFF60A5FA).withValues(alpha: 0.32),
+                      ),
+                    ),
+                    child: Text(
+                      'Editada',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: const Color(0xFFBFDBFE),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ] else if (onTap != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Tocar para editar',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: const Color(0xFF94A3B8),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: [
-            Text(
-              answer.questionNumber.toString().padLeft(2, '0'),
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                color: const Color(0xFF94A3B8),
-                fontWeight: FontWeight.w700,
+    );
+  }
+}
+
+class _SimulacroBreakdownCard extends StatelessWidget {
+  const _SimulacroBreakdownCard({required this.review});
+
+  final _SimulacroReview review;
+
+  @override
+  Widget build(BuildContext context) {
+    return _ResultSurface(
+      accentColor: const Color(0xFF22C55E),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Resumen por sesión y materia',
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Aquí puedes ver el avance total, el resultado por sesión y el comportamiento por materia.',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Colors.white70,
+              height: 1.45,
+            ),
+          ),
+          if (review.estimatedGlobal != null) ...[
+            const SizedBox(height: 16),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(22),
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF123D2A), Color(0xFF0F2E2B)],
+                ),
+                border: Border.all(
+                  color: const Color(0xFF34D399).withValues(alpha: 0.32),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Puntaje global estimado',
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: const Color(0xFFA7F3D0),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${review.estimatedGlobal!.scoreOnFiveHundred.round()} / 500',
+                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Equivale a ${review.estimatedGlobal!.scoreOnHundred.toStringAsFixed(1)} sobre 100.',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: const Color(0xFFD1FAE5),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 10),
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: style.color,
+          ] else if (review.missingEstimatedSubjectNames.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(
+              'El puntaje global estimado aparecerá cuando estén disponibles estas materias: ${review.missingEstimatedSubjectNames.join(', ')}.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: const Color(0xFFFCD34D),
+                height: 1.45,
               ),
-              alignment: Alignment.center,
-              child: Text(
-                answer.selectedOption ?? '-',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            ),
+          ],
+          const SizedBox(height: 16),
+          Text(
+            'Sesiones',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              color: const Color(0xFFBFDBFE),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: review.sessions
+                .map(
+                  (session) => _SummaryChip(
+                    title: session.name,
+                    subtitle: session.maxScore > 0
+                        ? '${_formatScore(session.score)} / ${_formatScore(session.maxScore)} · ${session.correctCount} correctas${session.uncertainCount > 0 ? ' · ${session.uncertainCount} por revisar' : ''}'
+                        : '${session.detectedCount} respuestas encontradas${session.uncertainCount > 0 ? ' · ${session.uncertainCount} por revisar' : ''}',
+                  ),
+                )
+                .toList(),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Materias',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              color: const Color(0xFFBFDBFE),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: review.subjects
+                .map(
+                  (subject) => _SummaryChip(
+                    title: subject.name,
+                    subtitle: subject.maxScore > 0
+                        ? '${subject.percentLabel} · ${_formatScore(subject.score)} / ${_formatScore(subject.maxScore)}${subject.uncertainCount > 0 ? ' · ${subject.uncertainCount} por revisar' : ''}'
+                        : '${subject.detectedCount} respuestas encontradas${subject.uncertainCount > 0 ? ' · ${subject.uncertainCount} por revisar' : ''}',
+                  ),
+                )
+                .toList(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SummaryChip extends StatelessWidget {
+  const _SummaryChip({required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(minWidth: 160, maxWidth: 220),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        color: const Color(0xFF0B1525).withValues(alpha: 0.72),
+        border: Border.all(color: const Color(0xFF334155)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: const Color(0xFF94A3B8),
+              height: 1.35,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SimulacroDetectedAnswersSection extends StatelessWidget {
+  const _SimulacroDetectedAnswersSection({
+    required this.result,
+    required this.review,
+    required this.showOverlayLegend,
+    this.onAnswerTap,
+  });
+
+  final LocalOmrResult result;
+  final _SimulacroReview review;
+  final bool showOverlayLegend;
+  final ValueChanged<LocalOmrAnswer>? onAnswerTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return _ResultSurface(
+      accentColor: const Color(0xFF1D4ED8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              _LegendPill(
+                label: 'Encontradas ${result.detectedCount}',
+                color: const Color(0xFF0EA5E9),
+              ),
+              _LegendPill(
+                label: 'En blanco ${result.blankCount}',
+                color: const Color(0xFF64748B),
+              ),
+              _LegendPill(
+                label:
+                    'Por revisar ${result.ambiguousCount + result.multipleCount}',
+                color: const Color(0xFFF59E0B),
+              ),
+            ],
+          ),
+          if (showOverlayLegend) ...[
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: const [
+                _LegendPill(label: 'Verde: correcta', color: Color(0xFF22C55E)),
+                _LegendPill(
+                  label: 'Rojo: incorrecta',
+                  color: Color(0xFFEF4444),
+                ),
+                _LegendPill(
+                  label: 'Amarillo: revisar',
+                  color: Color(0xFFF59E0B),
+                ),
+                _LegendPill(
+                  label: 'Azul: encontrada',
+                  color: Color(0xFF38BDF8),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 14),
+          Text(
+            onAnswerTap == null
+                ? 'Las respuestas están ordenadas por sesión y materia para que sea más fácil revisarlas.'
+                : 'Toca una respuesta para corregirla. Las preguntas están agrupadas por sesión y materia.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: const Color(0xFFBFDBFE),
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 18),
+          ...review.sessions.map(
+            (session) => Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: _SimulacroSessionReviewCard(
+                session: session,
+                onAnswerTap: onAnswerTap,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SimulacroSessionReviewCard extends StatelessWidget {
+  const _SimulacroSessionReviewCard({required this.session, this.onAnswerTap});
+
+  final _SimulacroSessionReview session;
+  final ValueChanged<LocalOmrAnswer>? onAnswerTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        color: const Color(0xFF0B1525).withValues(alpha: 0.66),
+        border: Border.all(
+          color: const Color(0xFF1E3A8A).withValues(alpha: 0.3),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            session.name,
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            session.maxScore > 0
+                ? '${_formatScore(session.score)} / ${_formatScore(session.maxScore)} · ${session.correctCount} correctas · ${session.blankCount} en blanco${session.uncertainCount > 0 ? ' · ${session.uncertainCount} por revisar' : ''}'
+                : '${session.detectedCount} respuestas encontradas · ${session.blankCount} en blanco${session.uncertainCount > 0 ? ' · ${session.uncertainCount} por revisar' : ''}',
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(color: const Color(0xFF94A3B8)),
+          ),
+          const SizedBox(height: 14),
+          ...session.sections.map(
+            (section) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _SimulacroSectionReviewCard(
+                section: section,
+                onAnswerTap: onAnswerTap,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SimulacroSectionReviewCard extends StatelessWidget {
+  const _SimulacroSectionReviewCard({required this.section, this.onAnswerTap});
+
+  final _SimulacroSectionReview section;
+  final ValueChanged<LocalOmrAnswer>? onAnswerTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        color: const Color(0xFF111C30).withValues(alpha: 0.74),
+        border: Border.all(color: const Color(0xFF334155)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            section.name,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            section.maxScore > 0
+                ? 'Preguntas ${section.displayQuestionStart}-${section.displayQuestionEnd} · ${_formatScore(section.score)} / ${_formatScore(section.maxScore)}${section.uncertainCount > 0 ? ' · ${section.uncertainCount} por revisar' : ''}'
+                : 'Preguntas ${section.displayQuestionStart}-${section.displayQuestionEnd} · ${section.detectedCount} respuestas encontradas${section.uncertainCount > 0 ? ' · ${section.uncertainCount} por revisar' : ''}',
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: const Color(0xFF94A3B8)),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: section.answers
+                .map(
+                  (entry) => _SimulacroAnswerChip(
+                    entry: entry,
+                    style: _answerStyle(entry.answer),
+                    onTap: onAnswerTap == null
+                        ? null
+                        : () => onAnswerTap!(entry.answer),
+                  ),
+                )
+                .toList(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SimulacroAnswerChip extends StatelessWidget {
+  const _SimulacroAnswerChip({
+    required this.entry,
+    required this.style,
+    this.onTap,
+  });
+
+  final _SimulacroAnswerReview entry;
+  final _AnswerStyle style;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          width: 56,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: style.color.withValues(alpha: 0.32)),
+            color: style.color.withValues(alpha: 0.14),
+          ),
+          child: Column(
+            children: [
+              Text(
+                entry.displayLabel,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: const Color(0xFFCBD5E1),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                entry.answer.selectedOption ?? '-',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
                   color: Colors.white,
                   fontWeight: FontWeight.w800,
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              style.label,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
+              if (entry.isManuallyEdited) ...[
+                const SizedBox(height: 4),
+                const Icon(
+                  Icons.edit_rounded,
+                  size: 12,
+                  color: Color(0xFFBFDBFE),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -1379,7 +2111,7 @@ class _ProgressRing extends StatelessWidget {
   }
 }
 
-class _PreviewImageWithOverlay extends StatelessWidget {
+class _PreviewImageWithOverlay extends StatefulWidget {
   const _PreviewImageWithOverlay({
     required this.imagePath,
     required this.showOverlay,
@@ -1395,42 +2127,112 @@ class _PreviewImageWithOverlay extends StatelessWidget {
   final MobileExam exam;
 
   @override
+  State<_PreviewImageWithOverlay> createState() =>
+      _PreviewImageWithOverlayState();
+}
+
+class _PreviewImageWithOverlayState extends State<_PreviewImageWithOverlay> {
+  late Future<double> _imageAspectRatioFuture;
+
+  String get _resolvedImagePath {
+    final previewPath = widget.localOmrResult?.normalizedPreviewPath;
+    if (previewPath != null && previewPath.trim().isNotEmpty) {
+      return previewPath;
+    }
+    return widget.imagePath;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _imageAspectRatioFuture = _readImageAspectRatio(_resolvedImagePath);
+  }
+
+  @override
+  void didUpdateWidget(covariant _PreviewImageWithOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imagePath != widget.imagePath ||
+        oldWidget.localOmrResult?.normalizedPreviewPath !=
+            widget.localOmrResult?.normalizedPreviewPath) {
+      _imageAspectRatioFuture = _readImageAspectRatio(_resolvedImagePath);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    const imageAspectRatio = 595 / 842;
+    return FutureBuilder<double>(
+      future: _imageAspectRatioFuture,
+      builder: (context, snapshot) {
+        final imageAspectRatio = snapshot.data != null && snapshot.data! > 0
+            ? snapshot.data!
+            : (595 / 842);
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final viewportAspectRatio = constraints.maxWidth / constraints.maxHeight;
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final viewportAspectRatio =
+                constraints.maxWidth / constraints.maxHeight;
 
-        late final double renderWidth;
-        late final double renderHeight;
+            late final double renderWidth;
+            late final double renderHeight;
 
-        if (viewportAspectRatio > imageAspectRatio) {
-          renderHeight = constraints.maxHeight;
-          renderWidth = renderHeight * imageAspectRatio;
-        } else {
-          renderWidth = constraints.maxWidth;
-          renderHeight = renderWidth / imageAspectRatio;
-        }
+            if (viewportAspectRatio > imageAspectRatio) {
+              renderHeight = constraints.maxHeight;
+              renderWidth = renderHeight * imageAspectRatio;
+            } else {
+              renderWidth = constraints.maxWidth;
+              renderHeight = renderWidth / imageAspectRatio;
+            }
 
-        return Center(
-          child: SizedBox(
-            width: renderWidth,
-            height: renderHeight,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Image.file(File(imagePath), fit: BoxFit.fill),
-                if (showOverlay && localOmrResult != null)
-                  CustomPaint(
-                    painter: _OmrPreviewPainter(result: localOmrResult!),
-                  ),
-              ],
-            ),
-          ),
+            return Center(
+              child: SizedBox(
+                width: renderWidth,
+                height: renderHeight,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Image.file(
+                      File(_resolvedImagePath),
+                      fit: BoxFit.fill,
+                      errorBuilder: (_, _, _) =>
+                          Image.file(File(widget.imagePath), fit: BoxFit.fill),
+                    ),
+                    if (widget.showOverlay && widget.localOmrResult != null)
+                      CustomPaint(
+                        painter: _OmrPreviewPainter(
+                          result: widget.localOmrResult!,
+                          templateType: widget.exam.templateType,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
         );
       },
     );
+  }
+
+  Future<double> _readImageAspectRatio(String imagePath) async {
+    final imageFile = File(imagePath);
+    if (!await imageFile.exists()) {
+      if (imagePath != widget.imagePath) {
+        return _readImageAspectRatio(widget.imagePath);
+      }
+      return 595 / 842;
+    }
+
+    final bytes = await imageFile.readAsBytes();
+    if (bytes.isEmpty) {
+      return 595 / 842;
+    }
+
+    final completer = Completer<double>();
+    ui.decodeImageFromList(bytes, (image) {
+      final height = image.height <= 0 ? 1.0 : image.height.toDouble();
+      completer.complete(image.width.toDouble() / height);
+    });
+    return completer.future;
   }
 }
 
@@ -1461,17 +2263,1016 @@ class _LegendPill extends StatelessWidget {
 }
 
 class _AnswerStyle {
-  const _AnswerStyle({
-    required this.color,
-    required this.label,
-  });
+  const _AnswerStyle({required this.color, required this.label});
 
   final Color color;
   final String label;
 }
 
+const _manualEditReviewReason =
+    'Se aplicaron correcciones manuales antes de guardar';
+const _ambiguousReviewReason =
+    'Se detectaron respuestas dudosas que conviene revisar';
+
+class _ManualAnswerSelection {
+  const _ManualAnswerSelection({required this.selectedOption});
+
+  final String? selectedOption;
+}
+
+class _ManualAnswerEditorSheet extends StatelessWidget {
+  const _ManualAnswerEditorSheet({
+    required this.answer,
+    required this.exam,
+    required this.answerKey,
+  });
+
+  final LocalOmrAnswer answer;
+  final MobileExam exam;
+  final MobileExamAnswerKey? answerKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final questionContext = _resolveQuestionUiContext(
+      exam: exam,
+      answerKey: answerKey,
+      questionNumber: answer.questionNumber,
+    );
+    final optionLabels = questionContext.optionLabels.isEmpty
+        ? _optionLabels(exam.optionsCount)
+        : questionContext.optionLabels;
+    final correctOption = _correctOptionForQuestion(
+      answerKey,
+      answer.questionNumber,
+    );
+    final currentSelection = answer.selectedOption;
+    final currentSelectionLabel = currentSelection?.toUpperCase() ?? '-';
+    final titleLabel = questionContext.sessionName == null
+        ? 'Ajustar pregunta ${questionContext.displayQuestionNumber.toString().padLeft(2, '0')}'
+        : '${questionContext.sessionName} · pregunta ${questionContext.displayQuestionNumber.toString().padLeft(2, '0')}';
+    final sectionLabel = questionContext.sectionName;
+
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          16 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF0F172A), Color(0xFF111C30)],
+            ),
+            border: Border.all(
+              color: const Color(0xFF60A5FA).withValues(alpha: 0.24),
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x66020617),
+                blurRadius: 24,
+                offset: Offset(0, 12),
+              ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  titleLabel,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (sectionLabel != null && sectionLabel.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    sectionLabel,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: const Color(0xFF94A3B8),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Text(
+                  currentSelection == null || currentSelection.isEmpty
+                      ? 'Ahora está en blanco. Elige una opción para corregirla.'
+                      : 'Ahora está en $currentSelectionLabel. Puedes cambiarla o dejarla en blanco.',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: const Color(0xFFCBD5E1),
+                    height: 1.45,
+                  ),
+                ),
+                if (correctOption != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    'Respuesta esperada: $correctOption',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: const Color(0xFF86EFAC),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 18),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: optionLabels.map((option) {
+                    final isSelected = currentSelection == option;
+                    return ChoiceChip(
+                      label: Text(option),
+                      selected: isSelected,
+                      onSelected: (_) {
+                        Navigator.of(
+                          context,
+                        ).pop(_ManualAnswerSelection(selectedOption: option));
+                      },
+                      labelStyle: TextStyle(
+                        color: isSelected
+                            ? const Color(0xFF020617)
+                            : Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      selectedColor: const Color(0xFF60A5FA),
+                      backgroundColor: const Color(0xFF1E293B),
+                      side: BorderSide(
+                        color:
+                            (isSelected
+                                    ? const Color(0xFFBFDBFE)
+                                    : const Color(0xFF334155))
+                                .withValues(alpha: 0.7),
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () {
+                          Navigator.of(context).pop(
+                            const _ManualAnswerSelection(selectedOption: null),
+                          );
+                        },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Color(0xFF64748B)),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                        child: const Text('Dejar en blanco'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('Cancelar'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+LocalOmrResult _buildManuallyEditedResult({
+  required LocalOmrResult result,
+  required MobileExam exam,
+  required MobileExamAnswerKey? answerKey,
+  required int questionNumber,
+  required String? selectedOption,
+}) {
+  final orderedAnswers = _buildOrderedAnswers(result, exam.totalQuestions);
+  final answerKeyByQuestion = <int, MobileExamAnswerKeyEntry>{
+    for (final entry
+        in answerKey?.answers ?? const <MobileExamAnswerKeyEntry>[])
+      entry.questionNumber: entry,
+  };
+  final targetAnswer = orderedAnswers[questionNumber - 1];
+  final nextState = selectedOption == null ? 'blank' : 'filled';
+  final nextIsCorrect = selectedOption == null
+      ? null
+      : (answerKeyByQuestion[questionNumber]?.correctOption == selectedOption
+            ? true
+            : (answerKeyByQuestion.containsKey(questionNumber) ? false : null));
+
+  if (targetAnswer.state == nextState &&
+      targetAnswer.selectedOption == selectedOption &&
+      targetAnswer.isCorrect == nextIsCorrect) {
+    return result;
+  }
+
+  final updatedAnswers = orderedAnswers
+      .map((answer) {
+        final isEditedAnswer = answer.questionNumber == questionNumber;
+        final effectiveOption = isEditedAnswer
+            ? selectedOption
+            : answer.selectedOption;
+        final effectiveState = isEditedAnswer ? nextState : answer.state;
+        final keyEntry = answerKeyByQuestion[answer.questionNumber];
+        final effectiveIsCorrect =
+            effectiveState == 'filled' && effectiveOption != null
+            ? (keyEntry == null
+                  ? null
+                  : effectiveOption == keyEntry.correctOption)
+            : null;
+
+        return answer.copyWith(
+          state: effectiveState,
+          confidence: isEditedAnswer ? 1.0 : answer.confidence,
+          selectedOption: effectiveOption,
+          clearSelectedOption: effectiveOption == null,
+          isCorrect: effectiveIsCorrect,
+          clearIsCorrect: effectiveIsCorrect == null,
+        );
+      })
+      .toList(growable: false);
+
+  final editedQuestions = <int>{
+    ...result.manuallyEditedQuestions,
+    questionNumber,
+  }.toList()..sort();
+  final editedQuestionSet = editedQuestions.toSet();
+  final detectedCount = updatedAnswers
+      .where(
+        (answer) => answer.state == 'filled' && answer.selectedOption != null,
+      )
+      .length;
+  final blankCount = updatedAnswers
+      .where(
+        (answer) => answer.state == 'blank' || answer.selectedOption == null,
+      )
+      .length;
+  final ambiguousCount = updatedAnswers
+      .where((answer) => answer.state == 'ambiguous')
+      .length;
+  final multipleCount = updatedAnswers
+      .where((answer) => answer.state == 'multiple')
+      .length;
+  final actionableReviewReasons = result.reviewReasons
+      .where(
+        (reason) =>
+            reason != _manualEditReviewReason &&
+            (reason != _ambiguousReviewReason ||
+                ambiguousCount + multipleCount > 0),
+      )
+      .toList(growable: true);
+  final reviewReasons = <String>[
+    ...actionableReviewReasons,
+    _manualEditReviewReason,
+  ];
+  final minimumDetected = math.max(1, (exam.totalQuestions * 0.8).floor());
+  final maximumUncertain = math.max(1, (exam.totalQuestions * 0.15).floor());
+  final isReliableForGrading =
+      result.failureMessage == null &&
+      actionableReviewReasons.isEmpty &&
+      detectedCount >= minimumDetected &&
+      ambiguousCount + multipleCount <= maximumUncertain;
+
+  double? score = result.score;
+  double? maxScore = result.maxScore;
+  int? correctCount = result.correctCount;
+  int? incorrectCount = result.incorrectCount;
+
+  if (answerKey != null && answerKey.answers.isNotEmpty) {
+    var recalculatedScore = 0.0;
+    var recalculatedCorrectCount = 0;
+    var recalculatedIncorrectCount = 0;
+    final recalculatedMaxScore = answerKey.answers.fold<double>(
+      0,
+      (total, entry) => total + entry.scoreWeight,
+    );
+
+    for (final answer in updatedAnswers) {
+      if (answer.state != 'filled' || answer.selectedOption == null) {
+        continue;
+      }
+
+      final keyEntry = answerKeyByQuestion[answer.questionNumber];
+      if (keyEntry == null) {
+        continue;
+      }
+
+      if (answer.selectedOption == keyEntry.correctOption) {
+        recalculatedCorrectCount += 1;
+        recalculatedScore += keyEntry.scoreWeight;
+      } else {
+        recalculatedIncorrectCount += 1;
+      }
+    }
+
+    correctCount = recalculatedCorrectCount;
+    incorrectCount = recalculatedIncorrectCount;
+    score = double.parse(recalculatedScore.toStringAsFixed(2));
+    maxScore = double.parse(recalculatedMaxScore.toStringAsFixed(2));
+  }
+
+  return result.copyWith(
+    processedAt: DateTime.now().toUtc().toIso8601String(),
+    detectedCount: detectedCount,
+    blankCount: blankCount,
+    ambiguousCount: ambiguousCount,
+    multipleCount: multipleCount,
+    requiresManualReview:
+        result.failureMessage != null || actionableReviewReasons.isNotEmpty,
+    isReliableForGrading: isReliableForGrading,
+    reviewReasons: reviewReasons,
+    answers: updatedAnswers,
+    overlayMarks: result.overlayMarks
+        .where((mark) => !editedQuestionSet.contains(mark.questionNumber))
+        .toList(growable: false),
+    score: score,
+    maxScore: maxScore,
+    correctCount: correctCount,
+    incorrectCount: incorrectCount,
+    manuallyEditedQuestions: editedQuestions,
+  );
+}
+
+String? _correctOptionForQuestion(
+  MobileExamAnswerKey? answerKey,
+  int questionNumber,
+) {
+  for (final entry
+      in answerKey?.answers ?? const <MobileExamAnswerKeyEntry>[]) {
+    if (entry.questionNumber == questionNumber) {
+      return entry.correctOption;
+    }
+  }
+
+  return null;
+}
+
+List<String> _optionLabels(int optionsCount) {
+  return const [
+    'A',
+    'B',
+    'C',
+    'D',
+    'E',
+    'F',
+    'G',
+    'H',
+  ].take(optionsCount).toList(growable: false);
+}
+
+_QuestionUiContext _resolveQuestionUiContext({
+  required MobileExam exam,
+  required MobileExamAnswerKey? answerKey,
+  required int questionNumber,
+}) {
+  for (final definition in _buildSimulacroSectionDefinitions(exam, answerKey)) {
+    if (!definition.containsQuestion(questionNumber)) {
+      continue;
+    }
+
+    return _QuestionUiContext(
+      questionNumber: questionNumber,
+      displayQuestionNumber:
+          definition.displayQuestionStart +
+          (questionNumber - definition.questionStart),
+      sessionNumber: definition.sessionNumber,
+      sessionName: definition.sessionName,
+      sectionName: definition.name,
+      subjectCode: definition.subjectCode,
+      optionLabels: definition.optionLabels,
+    );
+  }
+
+  return _QuestionUiContext(
+    questionNumber: questionNumber,
+    displayQuestionNumber: questionNumber,
+    optionLabels: _optionLabels(exam.optionsCount),
+  );
+}
+
+List<_SimulacroSectionDefinition> _buildSimulacroSectionDefinitions(
+  MobileExam exam,
+  MobileExamAnswerKey? answerKey,
+) {
+  final breakdownSessions = answerKey?.breakdown?.sessions;
+  if (breakdownSessions != null && breakdownSessions.isNotEmpty) {
+    return breakdownSessions
+        .expand(
+          (session) => session.sections.map(
+            (section) => _SimulacroSectionDefinition(
+              sessionNumber: session.sessionNumber,
+              sessionName: session.name,
+              sectionCode: section.sectionCode,
+              subjectCode: section.subjectCode,
+              name: section.name,
+              questionStart: section.questionStart,
+              questionEnd: section.questionEnd,
+              displayQuestionStart: section.displayQuestionStart,
+              displayQuestionEnd: section.displayQuestionEnd,
+              optionLabels: section.optionLabels,
+              totalWeight: section.totalWeight,
+            ),
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  final sessionConfig = exam.parsedSessionConfig;
+  if (sessionConfig == null) {
+    return const <_SimulacroSectionDefinition>[];
+  }
+
+  return sessionConfig.sessions
+      .expand(
+        (session) => session.sections.map(
+          (section) => _SimulacroSectionDefinition(
+            sessionNumber: session.sessionNumber,
+            sessionName: session.name,
+            sectionCode: section.sectionCode,
+            subjectCode: section.subjectCode,
+            name: section.name,
+            questionStart: section.questionStart,
+            questionEnd: section.questionEnd,
+            displayQuestionStart: section.displayQuestionStart,
+            displayQuestionEnd: section.displayQuestionEnd,
+            optionLabels: section.optionLabels,
+            totalWeight: null,
+          ),
+        ),
+      )
+      .toList(growable: false);
+}
+
+_SimulacroReview? _buildSimulacroReview({
+  required LocalOmrResult? result,
+  required MobileExam exam,
+  required MobileExamAnswerKey? answerKey,
+}) {
+  if (result == null || !exam.isSimulacro) {
+    return null;
+  }
+
+  final definitions = _buildSimulacroSectionDefinitions(exam, answerKey);
+  if (definitions.isEmpty) {
+    return null;
+  }
+
+  final orderedAnswers = _buildOrderedAnswers(result, exam.totalQuestions);
+  final answerKeyByQuestion = <int, MobileExamAnswerKeyEntry>{
+    for (final entry
+        in answerKey?.answers ?? const <MobileExamAnswerKeyEntry>[])
+      entry.questionNumber: entry,
+  };
+
+  final sessionReviews = <_SimulacroSessionReview>[];
+  final subjectBuckets = <String, _MutableSimulacroSubjectReview>{};
+
+  for (final definition in definitions) {
+    final sectionAnswers = <_SimulacroAnswerReview>[];
+    var sectionDetectedCount = 0;
+    var sectionScore = 0.0;
+    var sectionMaxScore = 0.0;
+    var sectionCorrectCount = 0;
+    var sectionIncorrectCount = 0;
+    var sectionBlankCount = 0;
+    var sectionAmbiguousCount = 0;
+    var sectionMultipleCount = 0;
+
+    for (
+      var questionNumber = definition.questionStart;
+      questionNumber <= definition.questionEnd;
+      questionNumber += 1
+    ) {
+      if (questionNumber <= 0 || questionNumber > orderedAnswers.length) {
+        continue;
+      }
+
+      final answer = orderedAnswers[questionNumber - 1];
+      final keyEntry = answerKeyByQuestion[questionNumber];
+      if (keyEntry != null) {
+        sectionMaxScore += keyEntry.scoreWeight;
+      }
+
+      if (answer.state == 'filled' && answer.selectedOption != null) {
+        sectionDetectedCount += 1;
+        if (keyEntry != null &&
+            answer.selectedOption == keyEntry.correctOption) {
+          sectionCorrectCount += 1;
+          sectionScore += keyEntry.scoreWeight;
+        } else if (keyEntry != null) {
+          sectionIncorrectCount += 1;
+        }
+      } else if (answer.state == 'blank' || answer.selectedOption == null) {
+        sectionBlankCount += 1;
+      } else if (answer.state == 'ambiguous') {
+        sectionAmbiguousCount += 1;
+      } else if (answer.state == 'multiple') {
+        sectionMultipleCount += 1;
+      } else {
+        sectionBlankCount += 1;
+      }
+
+      sectionAnswers.add(
+        _SimulacroAnswerReview(
+          answer: answer,
+          displayQuestionNumber:
+              definition.displayQuestionStart +
+              (questionNumber - definition.questionStart),
+          optionLabels: definition.optionLabels,
+          isManuallyEdited: result.manuallyEditedQuestions.contains(
+            answer.questionNumber,
+          ),
+        ),
+      );
+    }
+
+    final sectionReview = _SimulacroSectionReview(
+      sectionCode: definition.sectionCode,
+      subjectCode: definition.subjectCode,
+      name: definition.name,
+      displayQuestionStart: definition.displayQuestionStart,
+      displayQuestionEnd: definition.displayQuestionEnd,
+      optionLabels: definition.optionLabels,
+      score: double.parse(sectionScore.toStringAsFixed(2)),
+      detectedCount: sectionDetectedCount,
+      maxScore: double.parse(sectionMaxScore.toStringAsFixed(2)),
+      correctCount: sectionCorrectCount,
+      incorrectCount: sectionIncorrectCount,
+      blankCount: sectionBlankCount,
+      ambiguousCount: sectionAmbiguousCount,
+      multipleCount: sectionMultipleCount,
+      answers: sectionAnswers,
+    );
+
+    final sessionIndex = sessionReviews.indexWhere(
+      (session) => session.sessionNumber == definition.sessionNumber,
+    );
+    if (sessionIndex == -1) {
+      sessionReviews.add(
+        _SimulacroSessionReview(
+          sessionNumber: definition.sessionNumber,
+          name: definition.sessionName,
+          detectedCount: sectionReview.detectedCount,
+          score: sectionReview.score,
+          maxScore: sectionReview.maxScore,
+          correctCount: sectionReview.correctCount,
+          incorrectCount: sectionReview.incorrectCount,
+          blankCount: sectionReview.blankCount,
+          ambiguousCount: sectionReview.ambiguousCount,
+          multipleCount: sectionReview.multipleCount,
+          sections: <_SimulacroSectionReview>[sectionReview],
+        ),
+      );
+    } else {
+      final current = sessionReviews[sessionIndex];
+      sessionReviews[sessionIndex] = current.copyWith(
+        score: current.score + sectionReview.score,
+        detectedCount: current.detectedCount + sectionReview.detectedCount,
+        maxScore: current.maxScore + sectionReview.maxScore,
+        correctCount: current.correctCount + sectionReview.correctCount,
+        incorrectCount: current.incorrectCount + sectionReview.incorrectCount,
+        blankCount: current.blankCount + sectionReview.blankCount,
+        ambiguousCount: current.ambiguousCount + sectionReview.ambiguousCount,
+        multipleCount: current.multipleCount + sectionReview.multipleCount,
+        sections: [...current.sections, sectionReview],
+      );
+    }
+
+    final subjectBucket = subjectBuckets.putIfAbsent(
+      definition.subjectCode,
+      () => _MutableSimulacroSubjectReview(
+        subjectCode: definition.subjectCode,
+        name: definition.name,
+      ),
+    );
+    subjectBucket
+      ..detectedCount += sectionReview.detectedCount
+      ..score += sectionReview.score
+      ..maxScore += sectionReview.maxScore
+      ..correctCount += sectionReview.correctCount
+      ..incorrectCount += sectionReview.incorrectCount
+      ..blankCount += sectionReview.blankCount
+      ..ambiguousCount += sectionReview.ambiguousCount
+      ..multipleCount += sectionReview.multipleCount
+      ..sessionNumbers.add(definition.sessionNumber);
+  }
+
+  final subjectBlueprints = {
+    for (final subject
+        in answerKey?.breakdown?.subjects ??
+            const <MobileExamAnswerKeySubjectBreakdown>[])
+      subject.subjectCode: subject,
+  };
+
+  final subjectReviews = subjectBuckets.entries.map((entry) {
+    final blueprint = subjectBlueprints[entry.key];
+    return _SimulacroSubjectReview(
+      subjectCode: entry.value.subjectCode,
+      name: blueprint?.name ?? entry.value.name,
+      detectedCount: entry.value.detectedCount,
+      score: double.parse(entry.value.score.toStringAsFixed(2)),
+      maxScore: double.parse(entry.value.maxScore.toStringAsFixed(2)),
+      correctCount: entry.value.correctCount,
+      incorrectCount: entry.value.incorrectCount,
+      blankCount: entry.value.blankCount,
+      ambiguousCount: entry.value.ambiguousCount,
+      multipleCount: entry.value.multipleCount,
+      sessionNumbers: entry.value.sessionNumbers.toList()..sort(),
+      icfesComponentWeight: blueprint?.icfesComponentWeight,
+      includedInEstimatedGlobal:
+          blueprint?.includedInEstimatedGlobal ??
+          (blueprint?.icfesComponentWeight != null),
+    );
+  }).toList()..sort((left, right) => left.name.compareTo(right.name));
+
+  final estimatedGlobal = _buildEstimatedGlobalReview(
+    answerKey: answerKey,
+    subjects: subjectReviews,
+  );
+
+  return _SimulacroReview(
+    sessions: sessionReviews
+      ..sort(
+        (left, right) => left.sessionNumber.compareTo(right.sessionNumber),
+      ),
+    subjects: subjectReviews,
+    estimatedGlobal: estimatedGlobal,
+    missingEstimatedSubjectNames: _resolveMissingEstimatedSubjectNames(
+      answerKey,
+      subjectReviews,
+    ),
+  );
+}
+
+_SimulacroEstimatedGlobalReview? _buildEstimatedGlobalReview({
+  required MobileExamAnswerKey? answerKey,
+  required List<_SimulacroSubjectReview> subjects,
+}) {
+  final blueprint = answerKey?.breakdown?.estimatedGlobal;
+  if (blueprint == null || !blueprint.ready) {
+    return null;
+  }
+
+  final subjectsByCode = {
+    for (final subject in subjects) subject.subjectCode: subject,
+  };
+  const weights = <String, double>{
+    'LECTURA_CRITICA': 3,
+    'MATEMATICAS': 3,
+    'CIENCIAS_NATURALES': 3,
+    'SOCIALES_CIUDADANAS': 3,
+    'INGLES': 1,
+  };
+
+  var weightedTotal = 0.0;
+  var totalWeight = 0.0;
+  for (final entry in weights.entries) {
+    final subject = subjectsByCode[entry.key];
+    if (subject == null || subject.maxScore <= 0) {
+      return null;
+    }
+
+    weightedTotal += subject.percentScore * entry.value;
+    totalWeight += entry.value;
+  }
+
+  if (totalWeight <= 0) {
+    return null;
+  }
+
+  final scoreOnHundred = weightedTotal / totalWeight;
+  return _SimulacroEstimatedGlobalReview(
+    scoreOnHundred: double.parse(scoreOnHundred.toStringAsFixed(1)),
+    scoreOnFiveHundred: double.parse((scoreOnHundred * 5).toStringAsFixed(1)),
+  );
+}
+
+List<String> _resolveMissingEstimatedSubjectNames(
+  MobileExamAnswerKey? answerKey,
+  List<_SimulacroSubjectReview> subjects,
+) {
+  final blueprint = answerKey?.breakdown?.estimatedGlobal;
+  if (blueprint == null || blueprint.missingSubjectCodes.isEmpty) {
+    return const <String>[];
+  }
+
+  final namesByCode = {
+    for (final subject
+        in answerKey?.breakdown?.subjects ??
+            const <MobileExamAnswerKeySubjectBreakdown>[])
+      subject.subjectCode: subject.name,
+    for (final subject in subjects) subject.subjectCode: subject.name,
+  };
+
+  return blueprint.missingSubjectCodes
+      .map((code) => namesByCode[code] ?? _subjectFallbackName(code))
+      .toList(growable: false);
+}
+
+String _subjectFallbackName(String subjectCode) {
+  switch (subjectCode) {
+    case 'LECTURA_CRITICA':
+      return 'Lectura crítica';
+    case 'MATEMATICAS':
+      return 'Matemáticas';
+    case 'CIENCIAS_NATURALES':
+      return 'Ciencias naturales';
+    case 'SOCIALES_CIUDADANAS':
+      return 'Sociales y ciudadanas';
+    case 'INGLES':
+      return 'Inglés';
+    default:
+      return cleanUserFacingText(subjectCode).isEmpty
+          ? 'Materia'
+          : cleanUserFacingText(subjectCode);
+  }
+}
+
+class _QuestionUiContext {
+  const _QuestionUiContext({
+    required this.questionNumber,
+    required this.displayQuestionNumber,
+    required this.optionLabels,
+    this.sessionNumber,
+    this.sessionName,
+    this.sectionName,
+    this.subjectCode,
+  });
+
+  final int questionNumber;
+  final int displayQuestionNumber;
+  final int? sessionNumber;
+  final String? sessionName;
+  final String? sectionName;
+  final String? subjectCode;
+  final List<String> optionLabels;
+}
+
+class _SimulacroSectionDefinition {
+  const _SimulacroSectionDefinition({
+    required this.sessionNumber,
+    required this.sessionName,
+    required this.sectionCode,
+    required this.subjectCode,
+    required this.name,
+    required this.questionStart,
+    required this.questionEnd,
+    required this.displayQuestionStart,
+    required this.displayQuestionEnd,
+    required this.optionLabels,
+    required this.totalWeight,
+  });
+
+  final int sessionNumber;
+  final String sessionName;
+  final String sectionCode;
+  final String subjectCode;
+  final String name;
+  final int questionStart;
+  final int questionEnd;
+  final int displayQuestionStart;
+  final int displayQuestionEnd;
+  final List<String> optionLabels;
+  final double? totalWeight;
+
+  bool containsQuestion(int questionNumber) {
+    return questionNumber >= questionStart && questionNumber <= questionEnd;
+  }
+}
+
+class _SimulacroReview {
+  const _SimulacroReview({
+    required this.sessions,
+    required this.subjects,
+    required this.estimatedGlobal,
+    required this.missingEstimatedSubjectNames,
+  });
+
+  final List<_SimulacroSessionReview> sessions;
+  final List<_SimulacroSubjectReview> subjects;
+  final _SimulacroEstimatedGlobalReview? estimatedGlobal;
+  final List<String> missingEstimatedSubjectNames;
+}
+
+class _SimulacroSessionReview {
+  const _SimulacroSessionReview({
+    required this.sessionNumber,
+    required this.name,
+    required this.detectedCount,
+    required this.score,
+    required this.maxScore,
+    required this.correctCount,
+    required this.incorrectCount,
+    required this.blankCount,
+    required this.ambiguousCount,
+    required this.multipleCount,
+    required this.sections,
+  });
+
+  final int sessionNumber;
+  final String name;
+  final int detectedCount;
+  final double score;
+  final double maxScore;
+  final int correctCount;
+  final int incorrectCount;
+  final int blankCount;
+  final int ambiguousCount;
+  final int multipleCount;
+  final List<_SimulacroSectionReview> sections;
+
+  int get uncertainCount => ambiguousCount + multipleCount;
+
+  _SimulacroSessionReview copyWith({
+    int? detectedCount,
+    double? score,
+    double? maxScore,
+    int? correctCount,
+    int? incorrectCount,
+    int? blankCount,
+    int? ambiguousCount,
+    int? multipleCount,
+    List<_SimulacroSectionReview>? sections,
+  }) {
+    return _SimulacroSessionReview(
+      sessionNumber: sessionNumber,
+      name: name,
+      detectedCount: detectedCount ?? this.detectedCount,
+      score: score ?? this.score,
+      maxScore: maxScore ?? this.maxScore,
+      correctCount: correctCount ?? this.correctCount,
+      incorrectCount: incorrectCount ?? this.incorrectCount,
+      blankCount: blankCount ?? this.blankCount,
+      ambiguousCount: ambiguousCount ?? this.ambiguousCount,
+      multipleCount: multipleCount ?? this.multipleCount,
+      sections: sections ?? this.sections,
+    );
+  }
+}
+
+class _SimulacroSectionReview {
+  const _SimulacroSectionReview({
+    required this.sectionCode,
+    required this.subjectCode,
+    required this.name,
+    required this.displayQuestionStart,
+    required this.displayQuestionEnd,
+    required this.optionLabels,
+    required this.detectedCount,
+    required this.score,
+    required this.maxScore,
+    required this.correctCount,
+    required this.incorrectCount,
+    required this.blankCount,
+    required this.ambiguousCount,
+    required this.multipleCount,
+    required this.answers,
+  });
+
+  final String sectionCode;
+  final String subjectCode;
+  final String name;
+  final int displayQuestionStart;
+  final int displayQuestionEnd;
+  final List<String> optionLabels;
+  final int detectedCount;
+  final double score;
+  final double maxScore;
+  final int correctCount;
+  final int incorrectCount;
+  final int blankCount;
+  final int ambiguousCount;
+  final int multipleCount;
+  final List<_SimulacroAnswerReview> answers;
+
+  int get uncertainCount => ambiguousCount + multipleCount;
+}
+
+class _SimulacroAnswerReview {
+  const _SimulacroAnswerReview({
+    required this.answer,
+    required this.displayQuestionNumber,
+    required this.optionLabels,
+    required this.isManuallyEdited,
+  });
+
+  final LocalOmrAnswer answer;
+  final int displayQuestionNumber;
+  final List<String> optionLabels;
+  final bool isManuallyEdited;
+
+  String get displayLabel {
+    return displayQuestionNumber.toString().padLeft(
+      displayQuestionNumber >= 100 ? 3 : 2,
+      '0',
+    );
+  }
+}
+
+class _MutableSimulacroSubjectReview {
+  _MutableSimulacroSubjectReview({
+    required this.subjectCode,
+    required this.name,
+  });
+
+  final String subjectCode;
+  final String name;
+  int detectedCount = 0;
+  double score = 0;
+  double maxScore = 0;
+  int correctCount = 0;
+  int incorrectCount = 0;
+  int blankCount = 0;
+  int ambiguousCount = 0;
+  int multipleCount = 0;
+  final Set<int> sessionNumbers = <int>{};
+}
+
+class _SimulacroSubjectReview {
+  const _SimulacroSubjectReview({
+    required this.subjectCode,
+    required this.name,
+    required this.detectedCount,
+    required this.score,
+    required this.maxScore,
+    required this.correctCount,
+    required this.incorrectCount,
+    required this.blankCount,
+    required this.ambiguousCount,
+    required this.multipleCount,
+    required this.sessionNumbers,
+    required this.icfesComponentWeight,
+    required this.includedInEstimatedGlobal,
+  });
+
+  final String subjectCode;
+  final String name;
+  final int detectedCount;
+  final double score;
+  final double maxScore;
+  final int correctCount;
+  final int incorrectCount;
+  final int blankCount;
+  final int ambiguousCount;
+  final int multipleCount;
+  final List<int> sessionNumbers;
+  final double? icfesComponentWeight;
+  final bool includedInEstimatedGlobal;
+
+  int get uncertainCount => ambiguousCount + multipleCount;
+
+  double get percentScore {
+    if (maxScore <= 0) {
+      return 0;
+    }
+
+    return (score / maxScore) * 100;
+  }
+
+  String get percentLabel => '${percentScore.toStringAsFixed(1)}%';
+}
+
+class _SimulacroEstimatedGlobalReview {
+  const _SimulacroEstimatedGlobalReview({
+    required this.scoreOnHundred,
+    required this.scoreOnFiveHundred,
+  });
+
+  final double scoreOnHundred;
+  final double scoreOnFiveHundred;
+}
+
 bool _canShowOverlay(LocalOmrResult? result, MobileExam exam) {
   return result != null && result.overlayMarks.isNotEmpty;
+}
+
+MobileExamSheet? _findRecognizedExamSheet(
+  LocalOmrResult? result,
+  List<MobileExamSheet> examSheets,
+) {
+  final recognizedExamSheetId = result?.recognizedExamSheetId;
+  if (recognizedExamSheetId == null || recognizedExamSheetId.isEmpty) {
+    return null;
+  }
+
+  for (final sheet in examSheets) {
+    if (sheet.id == recognizedExamSheetId) {
+      return sheet;
+    }
+  }
+
+  return null;
 }
 
 List<LocalOmrAnswer> _buildOrderedAnswers(
@@ -1496,34 +3297,19 @@ List<LocalOmrAnswer> _buildOrderedAnswers(
 _AnswerStyle _answerStyle(LocalOmrAnswer answer) {
   if (answer.state == 'filled') {
     if (answer.isCorrect == true) {
-      return const _AnswerStyle(
-        color: Color(0xFF22C55E),
-        label: 'Correcta',
-      );
+      return const _AnswerStyle(color: Color(0xFF22C55E), label: 'Correcta');
     }
     if (answer.isCorrect == false) {
-      return const _AnswerStyle(
-        color: Color(0xFFEF4444),
-        label: 'Incorrecta',
-      );
+      return const _AnswerStyle(color: Color(0xFFEF4444), label: 'Incorrecta');
     }
-    return const _AnswerStyle(
-      color: Color(0xFF38BDF8),
-      label: 'Detectada',
-    );
+    return const _AnswerStyle(color: Color(0xFF38BDF8), label: 'Detectada');
   }
 
   if (answer.state == 'ambiguous' || answer.state == 'multiple') {
-    return const _AnswerStyle(
-      color: Color(0xFFF59E0B),
-      label: 'Dudosa',
-    );
+    return const _AnswerStyle(color: Color(0xFFF59E0B), label: 'Dudosa');
   }
 
-  return const _AnswerStyle(
-    color: Color(0xFF64748B),
-    label: 'En blanco',
-  );
+  return const _AnswerStyle(color: Color(0xFF64748B), label: 'En blanco');
 }
 
 String _formatScore(double value) {
@@ -1531,20 +3317,64 @@ String _formatScore(double value) {
 }
 
 class _OmrPreviewPainter extends CustomPainter {
-  _OmrPreviewPainter({required this.result});
+  _OmrPreviewPainter({required this.result, required this.templateType});
 
   final LocalOmrResult result;
+  final String templateType;
+
+  bool get _useCompactPointMarks =>
+      templateType == 'SIMULACRO_ICFES_V2_VERTICAL';
+
+  Iterable<LocalOmrOverlayMark> get _resolvedMarks {
+    if (!_useCompactPointMarks) {
+      return result.overlayMarks;
+    }
+
+    final marksByQuestion = <int, LocalOmrOverlayMark>{};
+    for (final mark in result.overlayMarks) {
+      if (!_isRenderableOverlayMark(mark)) {
+        continue;
+      }
+
+      if (mark.kind == 'expected_correct') {
+        continue;
+      }
+
+      final current = marksByQuestion[mark.questionNumber];
+      if (current == null ||
+          _compactMarkPriority(mark.kind) >
+              _compactMarkPriority(current.kind)) {
+        marksByQuestion[mark.questionNumber] = mark;
+      }
+    }
+
+    return marksByQuestion.values;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
-    for (final mark in result.overlayMarks) {
-      _paintBubbleRing(
-        canvas,
-        center: Offset(mark.x * size.width, mark.y * size.height),
-        radius: (mark.radius * size.width).clamp(6, 40).toDouble(),
-        color: _overlayColor(mark.kind),
-        width: mark.kind == 'expected_correct' ? 2.2 : 3.2,
-      );
+    for (final mark in _resolvedMarks) {
+      final center = Offset(mark.x * size.width, mark.y * size.height);
+      final radius = (mark.radius * size.width).clamp(6, 40).toDouble();
+      final color = _overlayColor(mark.kind);
+
+      if (_useCompactPointMarks) {
+        _paintBubblePoint(
+          canvas,
+          center: center,
+          radius: radius,
+          color: color,
+          isExpectedCorrect: mark.kind == 'expected_correct',
+        );
+      } else {
+        _paintBubbleRing(
+          canvas,
+          center: center,
+          radius: radius,
+          color: color,
+          width: mark.kind == 'expected_correct' ? 2.2 : 3.2,
+        );
+      }
     }
   }
 
@@ -1567,9 +3397,56 @@ class _OmrPreviewPainter extends CustomPainter {
     canvas.drawCircle(center, radius * 1.08, strokePaint);
   }
 
+  void _paintBubblePoint(
+    Canvas canvas, {
+    required Offset center,
+    required double radius,
+    required Color color,
+    required bool isExpectedCorrect,
+  }) {
+    final dotRadius = math.max(
+      isExpectedCorrect ? 0.7 : 0.85,
+      radius * (isExpectedCorrect ? 0.05 : 0.07),
+    );
+    final fillPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..color = color;
+    final strokePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.45
+      ..color = Colors.white.withValues(alpha: 0.92);
+
+    canvas.drawCircle(center, dotRadius, fillPaint);
+    canvas.drawCircle(center, dotRadius, strokePaint);
+  }
+
   @override
   bool shouldRepaint(covariant _OmrPreviewPainter oldDelegate) {
-    return oldDelegate.result != result;
+    return oldDelegate.result != result ||
+        oldDelegate.templateType != templateType;
+  }
+}
+
+bool _isRenderableOverlayMark(LocalOmrOverlayMark mark) {
+  return mark.x >= 0.0 &&
+      mark.x <= 1.0 &&
+      mark.y >= 0.0 &&
+      mark.y <= 1.0 &&
+      mark.radius > 0.0;
+}
+
+int _compactMarkPriority(String kind) {
+  switch (kind) {
+    case 'incorrect':
+      return 4;
+    case 'ambiguous':
+      return 3;
+    case 'correct':
+      return 2;
+    case 'detected':
+      return 1;
+    default:
+      return 0;
   }
 }
 
@@ -1658,7 +3535,7 @@ class _AssistedScannerLoadingState extends StatelessWidget {
             const CircularProgressIndicator(color: Colors.white),
             const SizedBox(height: 20),
             Text(
-              'Abriendo escáner asistido...',
+              'Abriendo cámara guiada...',
               textAlign: TextAlign.center,
               style: Theme.of(
                 context,
@@ -1666,7 +3543,7 @@ class _AssistedScannerLoadingState extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Espera mientras se prepara la captura guiada.',
+              'Espera mientras preparamos la captura.',
               textAlign: TextAlign.center,
               style: Theme.of(
                 context,

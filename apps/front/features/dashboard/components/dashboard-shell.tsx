@@ -1,11 +1,12 @@
 import { LogoutButton } from "@/features/auth/components/logout-button";
 import type { SessionUser } from "@/features/auth/auth.types";
+import { EvalioLogo } from "@/features/branding/components/evalio-logo";
+import { ThemeToggle } from "@/features/theme/components/theme-toggle";
 import Link from "next/link";
 import {
   BarChart3,
   BookOpen,
   FileCheck,
-  GraduationCap,
   Home,
   Users,
 } from "lucide-react";
@@ -26,14 +27,37 @@ export function DashboardShell({
   user: SessionUser;
 }>) {
   return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="mx-auto grid min-h-screen max-w-[1600px] lg:grid-cols-[280px_minmax(0,1fr)]">
-        <aside className="border-r border-slate-200 bg-white px-6 py-8">
+    <div
+      className="min-h-screen"
+      style={{
+        background:
+          "linear-gradient(180deg, var(--background) 0%, color-mix(in srgb, var(--background) 90%, black 10%) 100%)",
+      }}
+    >
+      <div className="grid min-h-screen w-full lg:grid-cols-[280px_minmax(0,1fr)]">
+        <aside
+          className="border-r px-6 py-8"
+          style={{
+            borderColor: "var(--border)",
+            backgroundColor: "var(--card)",
+          }}
+        >
           <div className="space-y-8">
             <div className="space-y-3">
-              <span className="inline-flex rounded-full border border-emerald-300/20 bg-emerald-400/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.24em] text-emerald-600">
-                Evalio
-              </span>
+              <div className="flex items-center gap-3">
+                <EvalioLogo size={44} priority className="rounded-[14px]" />
+                <div>
+                  <span
+                    className="inline-flex rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.24em]"
+                    style={{
+                      backgroundColor: "var(--accent-soft)",
+                      color: "var(--accent)",
+                    }}
+                  >
+                    Evalio
+                  </span>
+                </div>
+              </div>
               <div>
                 <p className="text-xl font-semibold text-slate-900">Panel Evalio</p>
                 <p className="mt-1 text-sm leading-6 text-slate-600">
@@ -69,7 +93,13 @@ export function DashboardShell({
         </aside>
 
         <div className="flex min-h-screen flex-col">
-          <header className="border-b border-slate-200 bg-white py-5">
+          <header
+            className="border-b py-5"
+            style={{
+              borderColor: "var(--border)",
+              backgroundColor: "var(--card)",
+            }}
+          >
             <div className="flex flex-col gap-4 px-8 lg:flex-row lg:items-center lg:justify-between">
               <div>
                 <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-600">
@@ -81,6 +111,7 @@ export function DashboardShell({
               </div>
 
               <div className="flex flex-col items-start gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm sm:flex-row sm:items-center">
+                <ThemeToggle />
                 <div>
                   <p className="text-sm font-semibold text-slate-900">
                     {user.fullName}

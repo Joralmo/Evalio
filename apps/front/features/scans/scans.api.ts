@@ -67,21 +67,13 @@ export function isPendingManualReview(
 
 export function buildScanImageUrl(
   imageUrl: string | null,
-  apiUrl: string,
+  scanId: string,
 ): string | null {
   if (!imageUrl || imageUrl.trim().length === 0) {
     return null;
   }
 
-  if (/^https?:\/\//i.test(imageUrl)) {
-    return imageUrl;
-  }
-
-  const normalizedPath = imageUrl.replace(/^\/+/, "");
-  const normalizedApiUrl = apiUrl.replace(/\/+$/, "");
-  const backendBaseUrl = normalizedApiUrl.replace(/\/api$/i, "");
-
-  return `${backendBaseUrl}/${normalizedPath}`;
+  return `/api/scans/${encodeURIComponent(scanId)}/image`;
 }
 
 async function request<T>(path: string, init: RequestInit): Promise<T> {

@@ -57,9 +57,12 @@ export const scanDetailArgs = Prisma.validator<Prisma.ScanDefaultArgs>()({
         organizationId: true,
         courseId: true,
         title: true,
+        type: true,
+        templateType: true,
         status: true,
         questionCount: true,
         optionCount: true,
+        sessionConfig: true,
         course: {
           select: {
             id: true,
@@ -122,8 +125,11 @@ export interface ScanExamSummary {
   id: string;
   title: string;
   status: string;
+  type?: string;
+  templateType?: string;
   totalQuestions?: number;
   optionsCount?: number;
+  sessionConfig?: Prisma.JsonValue | null;
   course: {
     id: string;
     name: string;

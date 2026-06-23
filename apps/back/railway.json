@@ -2,7 +2,6 @@
   "$schema": "https://railway.com/railway.schema.json",
   "build": {
     "builder": "RAILPACK",
-    "watchPatterns": ["/apps/back/**", "/pnpm-lock.yaml"],
     "buildCommand": "pnpm run prisma:generate && pnpm run build"
   },
   "deploy": {

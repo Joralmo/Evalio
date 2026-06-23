@@ -2,13 +2,13 @@
 
 import type {
   ExamAnswerKeyResponse,
-  ExamFormValues,
   ExamInput,
   ExamListResponse,
   ExamResponse,
   ExamSheetGenerationResponse,
   SaveExamAnswerKeyInput,
 } from "@/features/exams/exams.types";
+export { normalizeExamInput } from "@/features/exams/exam-form.utils";
 
 export class ExamApiError extends Error {
   readonly status: number;
@@ -116,16 +116,6 @@ export async function downloadExamSheetsPdf(examId: string): Promise<void> {
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(objectUrl);
-}
-
-export function normalizeExamInput(values: ExamFormValues): ExamInput {
-  return {
-    title: values.title.trim(),
-    totalQuestions: Number(values.totalQuestions),
-    optionsCount: Number(values.optionsCount),
-    courseId: values.courseId.trim(),
-    status: values.status,
-  };
 }
 
 async function request<T>(path: string, init: RequestInit): Promise<T> {

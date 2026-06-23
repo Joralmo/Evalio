@@ -40,11 +40,29 @@ export async function POST(request: Request) {
     return response;
   } catch (error) {
     if (error instanceof ApiClientError) {
+      console.error("[auth/login] Backend login request failed.", {
+        email: credentials.email,
+        status: error.status,
+        message: error.message,
+        payload: error.payload,
+      });
       return NextResponse.json(
         { message: error.message },
         { status: error.status },
       );
     }
+
+    console.error("[auth/login] Unexpected login error.", {
+      email: credentials.email,
+      error:
+        error instanceof Error
+          ? {
+              name: error.name,
+              message: error.message,
+              stack: error.stack,
+            }
+          : error,
+    });
 
     return NextResponse.json(
       { message: "No fue posible iniciar sesión en este momento." },

@@ -21,6 +21,17 @@ enum ExamStatus {
   ARCHIVED
 }
 
+enum ExamType {
+  STANDARD
+  SIMULACRO_ICFES
+}
+
+enum ExamTemplateType {
+  STANDARD_V1
+  SIMULACRO_ICFES_V1
+  SIMULACRO_ICFES_V2_VERTICAL
+}
+
 enum ExamSheetStatus {
   GENERATED
   UPLOADED
@@ -46,6 +57,9 @@ enum AnswerOption {
   C
   D
   E
+  F
+  G
+  H
 }
 
 enum ScanAnswerStatus {
@@ -130,27 +144,32 @@ model Student {
 }
 
 model Exam {
-  id              String         @id @default(cuid())
+  id              String           @id @default(cuid())
   organizationId  String
   courseId        String
   createdByUserId String
   title           String
+  type            ExamType         @default(STANDARD)
+  templateType    ExamTemplateType @default(STANDARD_V1)
   questionCount   Int
   optionCount     Int
-  status          ExamStatus     @default(DRAFT)
+  sessionConfig   Json?
+  status          ExamStatus       @default(DRAFT)
   publishedAt     DateTime?
-  organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  course          Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  createdByUser   User           @relation("ExamCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  course          Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdByUser   User             @relation("ExamCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
   answerKey       ExamAnswerKey?
   examSheets      ExamSheet[]
   scans           Scan[]
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
   @@index([organizationId])
   @@index([courseId])
   @@index([createdByUserId])
+  @@index([type])
+  @@index([templateType])
   @@index([status])
 }
 

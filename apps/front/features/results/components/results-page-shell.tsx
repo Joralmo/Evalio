@@ -12,16 +12,22 @@ import {
   type GradeRealtimeEvent,
   type ScanRealtimeEvent,
 } from "@/lib/realtime/realtime-client";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 export function ResultsPageShell() {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const [courses, setCourses] = useState<CourseItem[]>([]);
   const [exams, setExams] = useState<ExamItem[]>([]);
   const [results, setResults] = useState<GradeResultItem[]>([]);
-  const [selectedCourseId, setSelectedCourseId] = useState("");
-  const [selectedExamId, setSelectedExamId] = useState("");
+  const [selectedCourseId, setSelectedCourseId] = useState(
+    searchParams.get("courseId") ?? "",
+  );
+  const [selectedExamId, setSelectedExamId] = useState(
+    searchParams.get("examId") ?? "",
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isBootstrapping, setIsBootstrapping] = useState(true);
   const [isLoadingResults, setIsLoadingResults] = useState(true);
@@ -63,6 +69,18 @@ export function ResultsPageShell() {
       averagePercentage,
     };
   }, [results]);
+
+  useEffect(() => {
+    const nextCourseId = searchParams.get("courseId") ?? "";
+    const nextExamId = searchParams.get("examId") ?? "";
+
+    setSelectedCourseId((currentCourseId) =>
+      currentCourseId === nextCourseId ? currentCourseId : nextCourseId,
+    );
+    setSelectedExamId((currentExamId) =>
+      currentExamId === nextExamId ? currentExamId : nextExamId,
+    );
+  }, [searchParams]);
 
   useEffect(() => {
     let cancelled = false;
@@ -214,30 +232,65 @@ export function ResultsPageShell() {
 
   function handleCourseChange(nextCourseId: string) {
     setSelectedCourseId(nextCourseId);
-
-    if (
+    const nextExamId =
       selectedExamId &&
-      !exams.some(
+      exams.some(
         (exam) =>
           exam.id === selectedExamId &&
           (nextCourseId.length === 0 || exam.courseId === nextCourseId),
       )
-    ) {
+        ? selectedExamId
+        : "";
+
+    if (nextExamId !== selectedExamId) {
       setSelectedExamId("");
     }
+
+    syncFilters(nextCourseId, nextExamId);
   }
 
   function handleExamChange(nextExamId: string) {
     setSelectedExamId(nextExamId);
 
+    let nextCourseId = selectedCourseId;
+
     if (!nextExamId) {
+      syncFilters(selectedCourseId, "");
       return;
     }
 
     const matchedExam = exams.find((exam) => exam.id === nextExamId);
     if (matchedExam && matchedExam.courseId !== selectedCourseId) {
+      nextCourseId = matchedExam.courseId;
       setSelectedCourseId(matchedExam.courseId);
     }
+
+    syncFilters(nextCourseId, nextExamId);
+  }
+
+  function handleClearFilters() {
+    setSelectedCourseId("");
+    setSelectedExamId("");
+    syncFilters("", "");
+  }
+
+  function syncFilters(courseId: string, examId: string) {
+    const nextSearchParams = new URLSearchParams();
+
+    if (courseId.trim().length > 0) {
+      nextSearchParams.set("courseId", courseId.trim());
+    }
+
+    if (examId.trim().length > 0) {
+      nextSearchParams.set("examId", examId.trim());
+    }
+
+    const nextUrl =
+      nextSearchParams.size > 0
+        ? `${pathname}?${nextSearchParams.toString()}`
+        : pathname;
+
+    router.replace(nextUrl, { scroll: false });
   }
 
   return (
@@ -280,10 +333,7 @@ export function ResultsPageShell() {
 
           <button
             type="button"
-            onClick={() => {
-              setSelectedCourseId("");
-              setSelectedExamId("");
-            }}
+            onClick={handleClearFilters}
             className="inline-flex rounded-2xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
           >
             Limpiar filtros

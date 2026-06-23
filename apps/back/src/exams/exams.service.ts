@@ -14,14 +14,19 @@ import {
   type Student,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { buildExamAnswerKeyBreakdown } from './exam-answer-key-breakdown';
 import { buildExamSheetsPdf } from './exam-sheets-pdf.builder';
+import {
+  type NormalizedExamDefinition,
+  getAllowedOptionsForQuestion,
+  normalizeExamDefinition,
+} from './exam-configuration';
 import { CreateExamDto } from './dto/create-exam.dto';
 import { UpsertExamAnswerKeyDto } from './dto/upsert-exam-answer-key.dto';
 import { UpdateExamDto } from './dto/update-exam.dto';
 import type {
   ExamAnswerKeyEntryItem,
   ExamAnswerKeyResponse,
-  ExamAnswerKeySummary,
   ExamSheetGenerationResponse,
   ExamSheetItem,
   ExamSheetListResponse,
@@ -39,8 +44,11 @@ export class ExamsService {
   async downloadSheetsPdf(
     organizationId: string,
     examId: string,
+    sheetIdentifierFormat?: 'barcode' | 'qr',
   ): Promise<{ filename: string; buffer: Buffer }> {
     const exam = await this.findOwnedExamOrThrow(organizationId, examId);
+    const examDefinition = this.parseExamDefinitionOrThrow(exam);
+
     const sheetGeneration = await this.generateSheets(organizationId, examId);
 
     if (sheetGeneration.data.length === 0) {
@@ -53,10 +61,14 @@ export class ExamsService {
       exam: {
         id: exam.id,
         title: exam.title,
-        totalQuestions: exam.questionCount,
-        optionsCount: exam.optionCount,
+        type: examDefinition.type,
+        templateType: examDefinition.templateType,
+        totalQuestions: examDefinition.totalQuestions,
+        optionsCount: examDefinition.optionsCount,
+        sessionConfig: examDefinition.sessionConfig,
       },
       sheets: sheetGeneration.data,
+      sheetIdentifierFormat,
     });
 
     return {
@@ -243,8 +255,11 @@ export class ExamsService {
         },
         select: {
           id: true,
+          type: true,
+          templateType: true,
           questionCount: true,
           optionCount: true,
+          sessionConfig: true,
         },
       });
 
@@ -252,9 +267,9 @@ export class ExamsService {
         throw new NotFoundException('No encontramos el examen solicitado.');
       }
 
+      const examDefinition = this.parseExamDefinitionOrThrow(exam);
       const normalizedAnswers = this.validateAndNormalizeAnswerKeyEntries(
-        exam.questionCount,
-        exam.optionCount,
+        examDefinition,
         upsertExamAnswerKeyDto.answers,
       );
 
@@ -280,7 +295,10 @@ export class ExamsService {
 
     return {
       message: 'Clave de respuestas guardada correctamente.',
-      data: this.toExamAnswerKeyItem(result.answerKey, result.exam),
+      data: this.toExamAnswerKeyItem(
+        result.answerKey,
+        this.parseExamDefinitionOrThrow(result.exam),
+      ),
     };
   }
 
@@ -295,8 +313,11 @@ export class ExamsService {
       },
       select: {
         id: true,
+        type: true,
+        templateType: true,
         questionCount: true,
         optionCount: true,
+        sessionConfig: true,
       },
     });
 
@@ -311,12 +332,17 @@ export class ExamsService {
     });
 
     if (!answerKey) {
-      throw new NotFoundException('Este examen todavía no tiene una clave guardada.');
+      throw new NotFoundException(
+        'Este examen todavía no tiene una clave guardada.',
+      );
     }
 
     return {
       message: 'Clave de respuestas cargada correctamente.',
-      data: this.toExamAnswerKeyItem(answerKey, exam),
+      data: this.toExamAnswerKeyItem(
+        answerKey,
+        this.parseExamDefinitionOrThrow(exam),
+      ),
     };
   }
 
@@ -329,6 +355,13 @@ export class ExamsService {
       organizationId,
       createExamDto.courseId,
     );
+    const examDefinition = normalizeExamDefinition({
+      type: createExamDto.type,
+      templateType: createExamDto.templateType,
+      totalQuestions: createExamDto.totalQuestions,
+      optionsCount: createExamDto.optionsCount,
+      sessionConfig: createExamDto.sessionConfig,
+    });
 
     const exam = await this.prisma.exam.create({
       data: {
@@ -336,8 +369,13 @@ export class ExamsService {
         courseId,
         createdByUserId,
         title: createExamDto.title.trim(),
-        questionCount: createExamDto.totalQuestions,
-        optionCount: createExamDto.optionsCount,
+        type: examDefinition.type,
+        templateType: examDefinition.templateType,
+        questionCount: examDefinition.totalQuestions,
+        optionCount: examDefinition.optionsCount,
+        sessionConfig: examDefinition.sessionConfig
+          ? (examDefinition.sessionConfig as unknown as Prisma.InputJsonValue)
+          : Prisma.DbNull,
         status: createExamDto.status,
         publishedAt:
           createExamDto.status === ExamStatus.PUBLISHED ? new Date() : null,
@@ -383,8 +421,11 @@ export class ExamsService {
   ): Promise<ExamResponse> {
     const hasFieldsToUpdate =
       updateExamDto.title !== undefined ||
+      updateExamDto.type !== undefined ||
+      updateExamDto.templateType !== undefined ||
       updateExamDto.totalQuestions !== undefined ||
       updateExamDto.optionsCount !== undefined ||
+      updateExamDto.sessionConfig !== undefined ||
       updateExamDto.status !== undefined ||
       updateExamDto.courseId !== undefined;
 
@@ -398,15 +439,28 @@ export class ExamsService {
       organizationId,
       examId,
     );
+    const nextExamDefinition = normalizeExamDefinition({
+      type: updateExamDto.type ?? existingExam.type,
+      templateType: updateExamDto.templateType ?? existingExam.templateType,
+      totalQuestions:
+        updateExamDto.totalQuestions ?? existingExam.questionCount,
+      optionsCount: updateExamDto.optionsCount ?? existingExam.optionCount,
+      sessionConfig:
+        updateExamDto.sessionConfig !== undefined
+          ? updateExamDto.sessionConfig
+          : existingExam.sessionConfig,
+    });
 
     if (
+      updateExamDto.type !== undefined ||
+      updateExamDto.templateType !== undefined ||
       updateExamDto.totalQuestions !== undefined ||
-      updateExamDto.optionsCount !== undefined
+      updateExamDto.optionsCount !== undefined ||
+      updateExamDto.sessionConfig !== undefined
     ) {
       await this.assertAnswerKeyCompatibilityForExamUpdate(
         existingExam.id,
-        updateExamDto.totalQuestions ?? existingExam.questionCount,
-        updateExamDto.optionsCount ?? existingExam.optionCount,
+        nextExamDefinition,
       );
     }
 
@@ -428,9 +482,13 @@ export class ExamsService {
           updateExamDto.title !== undefined
             ? updateExamDto.title.trim()
             : existingExam.title,
-        questionCount:
-          updateExamDto.totalQuestions ?? existingExam.questionCount,
-        optionCount: updateExamDto.optionsCount ?? existingExam.optionCount,
+        type: nextExamDefinition.type,
+        templateType: nextExamDefinition.templateType,
+        questionCount: nextExamDefinition.totalQuestions,
+        optionCount: nextExamDefinition.optionsCount,
+        sessionConfig: nextExamDefinition.sessionConfig
+          ? (nextExamDefinition.sessionConfig as unknown as Prisma.InputJsonValue)
+          : Prisma.DbNull,
         status,
         publishedAt:
           status === ExamStatus.PUBLISHED && !existingExam.publishedAt
@@ -490,7 +548,9 @@ export class ExamsService {
     });
 
     if (!course) {
-      throw new NotFoundException('No encontramos ese curso en esta organización.');
+      throw new NotFoundException(
+        'No encontramos ese curso en esta organización.',
+      );
     }
 
     return course;
@@ -498,8 +558,7 @@ export class ExamsService {
 
   private async assertAnswerKeyCompatibilityForExamUpdate(
     examId: string,
-    totalQuestions: number,
-    optionsCount: number,
+    examDefinition: NormalizedExamDefinition,
   ): Promise<void> {
     const answerKey = await this.prisma.examAnswerKey.findUnique({
       where: { examId },
@@ -511,18 +570,14 @@ export class ExamsService {
 
     try {
       const storedAnswers = this.parseStoredAnswerKeyEntries(answerKey.answers);
-      this.validateAndNormalizeAnswerKeyEntries(
-        totalQuestions,
-        optionsCount,
-        storedAnswers,
-      );
+      this.validateAndNormalizeAnswerKeyEntries(examDefinition, storedAnswers);
     } catch (error) {
       if (
         error instanceof BadRequestException ||
         error instanceof InternalServerErrorException
       ) {
         throw new BadRequestException(
-          'La clave guardada no coincide con la nueva configuración del examen. Actualiza la clave primero o mantén la cantidad actual de preguntas y opciones.',
+          'La clave guardada no coincide con la nueva configuración del examen. Actualiza la clave primero o mantén la estructura actual de preguntas y opciones.',
         );
       }
 
@@ -531,13 +586,12 @@ export class ExamsService {
   }
 
   private validateAndNormalizeAnswerKeyEntries(
-    totalQuestions: number,
-    optionsCount: number,
+    examDefinition: NormalizedExamDefinition,
     answers: ExamAnswerKeyEntryItem[],
   ): ExamAnswerKeyEntryItem[] {
-    if (answers.length !== totalQuestions) {
+    if (answers.length !== examDefinition.totalQuestions) {
       throw new BadRequestException(
-        `La clave debe incluir exactamente ${totalQuestions} preguntas.`,
+        `La clave debe incluir exactamente ${examDefinition.totalQuestions} preguntas.`,
       );
     }
 
@@ -552,23 +606,36 @@ export class ExamsService {
       .map((answer) => answer.questionNumber)
       .filter(
         (questionNumber) =>
-          questionNumber < 1 || questionNumber > totalQuestions,
+          questionNumber < 1 || questionNumber > examDefinition.totalQuestions,
       );
 
     if (invalidQuestionNumbers.length > 0) {
       throw new BadRequestException(
-        `Los números de pregunta deben estar entre 1 y ${totalQuestions}. Valores no válidos: ${invalidQuestionNumbers.join(', ')}.`,
+        `Los números de pregunta deben estar entre 1 y ${examDefinition.totalQuestions}. Valores no válidos: ${invalidQuestionNumbers.join(', ')}.`,
       );
     }
 
-    const allowedOptions = this.getAllowedOptions(optionsCount);
     const invalidOptions = answers
-      .filter((answer) => !allowedOptions.includes(answer.correctOption))
-      .map((answer) => `${answer.questionNumber}:${answer.correctOption}`);
+      .filter((answer) => {
+        const allowedOptions = getAllowedOptionsForQuestion(
+          examDefinition,
+          answer.questionNumber,
+        );
+
+        return !allowedOptions.includes(answer.correctOption);
+      })
+      .map((answer) => {
+        const allowedOptions = getAllowedOptionsForQuestion(
+          examDefinition,
+          answer.questionNumber,
+        );
+
+        return `${answer.questionNumber}:${answer.correctOption} (permitidas: ${allowedOptions.join(', ')})`;
+      });
 
     if (invalidOptions.length > 0) {
       throw new BadRequestException(
-        `Hay respuestas correctas no válidas para un examen con ${optionsCount} opciones: ${invalidOptions.join(', ')}.`,
+        `Hay respuestas correctas no válidas para la configuración actual del examen: ${invalidOptions.join(', ')}.`,
       );
     }
 
@@ -628,18 +695,6 @@ export class ExamsService {
     return Array.from(duplicates).sort((left, right) => left - right);
   }
 
-  private getAllowedOptions(optionsCount: number): AnswerOption[] {
-    const allowedOptions: AnswerOption[] = [
-      AnswerOption.A,
-      AnswerOption.B,
-      AnswerOption.C,
-      AnswerOption.D,
-      AnswerOption.E,
-    ];
-
-    return allowedOptions.slice(0, optionsCount);
-  }
-
   private toExamAnswerKeyItem(
     answerKey: {
       id: string;
@@ -649,14 +704,21 @@ export class ExamsService {
       createdAt: Date;
       updatedAt: Date;
     },
-    exam: ExamAnswerKeySummary,
+    examDefinition: NormalizedExamDefinition,
   ) {
     return {
       id: answerKey.id,
       examId: answerKey.examId,
       version: answerKey.version,
-      totalQuestions: exam.questionCount,
-      optionsCount: exam.optionCount,
+      type: examDefinition.type,
+      templateType: examDefinition.templateType,
+      totalQuestions: examDefinition.totalQuestions,
+      optionsCount: examDefinition.optionsCount,
+      sessionConfig: examDefinition.sessionConfig,
+      breakdown: buildExamAnswerKeyBreakdown(
+        examDefinition,
+        this.parseStoredAnswerKeyEntries(answerKey.answers),
+      ),
       answers: this.parseStoredAnswerKeyEntries(answerKey.answers),
       createdAt: answerKey.createdAt.toISOString(),
       updatedAt: answerKey.updatedAt.toISOString(),
@@ -699,15 +761,50 @@ export class ExamsService {
     };
   }
 
+  private parseExamDefinitionOrThrow(
+    exam: Pick<
+      ExamWithRelations,
+      | 'id'
+      | 'type'
+      | 'templateType'
+      | 'questionCount'
+      | 'optionCount'
+      | 'sessionConfig'
+    >,
+  ): NormalizedExamDefinition {
+    try {
+      return normalizeExamDefinition({
+        type: exam.type,
+        templateType: exam.templateType,
+        totalQuestions: exam.questionCount,
+        optionsCount: exam.optionCount,
+        sessionConfig: exam.sessionConfig,
+      });
+    } catch (error) {
+      if (error instanceof BadRequestException) {
+        throw new InternalServerErrorException(
+          `El examen ${exam.id} tiene una configuración inválida en la base de datos.`,
+        );
+      }
+
+      throw error;
+    }
+  }
+
   private toExamItem(exam: ExamWithRelations): ExamItem {
+    const examDefinition = this.parseExamDefinitionOrThrow(exam);
+
     return {
       id: exam.id,
       organizationId: exam.organizationId,
       courseId: exam.courseId,
       createdByUserId: exam.createdByUserId,
       title: exam.title,
-      totalQuestions: exam.questionCount,
-      optionsCount: exam.optionCount,
+      type: examDefinition.type,
+      templateType: examDefinition.templateType,
+      totalQuestions: examDefinition.totalQuestions,
+      optionsCount: examDefinition.optionsCount,
+      sessionConfig: examDefinition.sessionConfig,
       status: exam.status,
       publishedAt: exam.publishedAt?.toISOString() ?? null,
       course: {

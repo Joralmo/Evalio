@@ -19,14 +19,15 @@ class ScansUploadRepository {
     LocalScanRecord scan, {
     required String token,
   }) async {
+    final recognizedExamSheetId = scan.localOmrResult?.recognizedExamSheetId;
     final payload = await apiClient.postMultipart(
       '/scans',
       fields: <String, String>{
         'examId': scan.examId,
         'clientScanId': scan.id,
         'capturedAt': scan.createdAt,
-        if (scan.localOmrResult?.recognizedExamSheetId case final examSheetId?)
-          'examSheetId': examSheetId,
+        if (recognizedExamSheetId != null && recognizedExamSheetId.isNotEmpty)
+          'examSheetId': recognizedExamSheetId,
         'deviceInfo':
             'captureMethod=${scan.captureMethod.value};normalized=${scan.isNormalized}',
       },
@@ -68,7 +69,7 @@ class ScansUploadRepository {
     final result = scan.localOmrResult;
     if (result == null) {
       throw ApiClientException(
-        'La captura todavía no tiene un análisis OMR para enviar.',
+        'Esta hoja todavía no está lista para guardarse.',
         statusCode: 400,
       );
     }
@@ -80,16 +81,19 @@ class ScansUploadRepository {
             result.recognizedExamSheetId!.isNotEmpty)
           'examSheetId': result.recognizedExamSheetId,
         'reviewedAt': DateTime.now().toUtc().toIso8601String(),
-        'notes': 'Lectura automática generada por el servicio OMR.',
+        'notes': result.hasManualOverrides
+            ? 'Se ajustaron respuestas manualmente desde el teléfono antes de guardar.'
+            : 'Resultados preparados automáticamente antes de guardar.',
         'answers': result.answers
             .map(
               (answer) => <String, dynamic>{
                 'questionNumber': answer.questionNumber,
-                if (answer.selectedOption != null &&
+                if (answer.state == 'filled' &&
+                    answer.selectedOption != null &&
                     answer.selectedOption!.isNotEmpty)
                   'markedOption': answer.selectedOption,
                 'status': _mapAnswerStatus(answer.state),
-                'confidence': answer.confidence,
+                'confidence': _sanitizeConfidence(answer.confidence),
               },
             )
             .toList(),
@@ -100,7 +104,7 @@ class ScansUploadRepository {
     final data = payload['data'];
     if (data is! Map<String, dynamic>) {
       throw ApiClientException(
-        'La respuesta de la revisión automática no es válida.',
+        'No pudimos confirmar el resultado guardado.',
         statusCode: 500,
         payload: payload,
       );
@@ -125,5 +129,14 @@ class ScansUploadRepository {
       default:
         return 'BLANK';
     }
+  }
+
+  double _sanitizeConfidence(double confidence) {
+    if (!confidence.isFinite || confidence.isNaN) {
+      return 0;
+    }
+
+    final normalized = confidence < 0 ? 0 : confidence;
+    return double.parse(normalized.toStringAsFixed(2));
   }
 }

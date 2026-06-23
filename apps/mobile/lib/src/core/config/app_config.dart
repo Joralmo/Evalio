@@ -6,11 +6,11 @@ class AppConfig {
     required this.environment,
     required this.apiBaseUrl,
     required this.omrServiceBaseUrl,
+    required this.forceRawOmrAnalysis,
     required this.source,
   });
 
   static Future<AppConfig> load() async {
-    final fileValues = await _loadEnvAsset('.env.local');
     const runtimeEnvironment = String.fromEnvironment(
       'APP_ENV',
       defaultValue: 'development',
@@ -19,26 +19,41 @@ class AppConfig {
       'API_BASE_URL',
       defaultValue: 'http://10.0.2.2:3001/api',
     );
+    const runtimeOmrServiceBaseUrl = String.fromEnvironment(
+      'OMR_SERVICE_BASE_URL',
+      defaultValue: '',
+    );
+    const runtimeForceRawOmrAnalysis = String.fromEnvironment(
+      'FORCE_RAW_OMR_ANALYSIS',
+      defaultValue: '',
+    );
+    final fileValues = runtimeEnvironment == 'development'
+        ? await _loadEnvAsset('.env.local')
+        : const <String, String>{};
+    final effectiveEnvironment =
+        (fileValues['APP_ENV']?.trim().isNotEmpty ?? false)
+        ? fileValues['APP_ENV']!.trim()
+        : runtimeEnvironment;
+    final effectiveApiBaseUrl = _normalizeBaseUrl(
+      (fileValues['API_BASE_URL']?.trim().isNotEmpty ?? false)
+          ? fileValues['API_BASE_URL']!
+          : runtimeApiBaseUrl,
+    );
+    final effectiveOmrServiceBaseUrl =
+        (fileValues['OMR_SERVICE_BASE_URL']?.trim().isNotEmpty ?? false)
+        ? fileValues['OMR_SERVICE_BASE_URL']!
+        : runtimeOmrServiceBaseUrl.trim().isNotEmpty
+        ? runtimeOmrServiceBaseUrl
+        : _deriveOmrServiceBaseUrl(effectiveApiBaseUrl);
 
     final config = AppConfig(
-      environment: (fileValues['APP_ENV']?.trim().isNotEmpty ?? false)
-          ? fileValues['APP_ENV']!.trim()
-          : runtimeEnvironment,
-      apiBaseUrl: _normalizeBaseUrl(
-        (fileValues['API_BASE_URL']?.trim().isNotEmpty ?? false)
-            ? fileValues['API_BASE_URL']!
-            : runtimeApiBaseUrl,
-      ),
-      omrServiceBaseUrl: _normalizeBaseUrl(
-        (fileValues['OMR_SERVICE_BASE_URL']?.trim().isNotEmpty ?? false)
-            ? fileValues['OMR_SERVICE_BASE_URL']!
-            : _deriveOmrServiceBaseUrl(
-                _normalizeBaseUrl(
-                  (fileValues['API_BASE_URL']?.trim().isNotEmpty ?? false)
-                      ? fileValues['API_BASE_URL']!
-                      : runtimeApiBaseUrl,
-                ),
-              ),
+      environment: effectiveEnvironment,
+      apiBaseUrl: effectiveApiBaseUrl,
+      omrServiceBaseUrl: _normalizeBaseUrl(effectiveOmrServiceBaseUrl),
+      forceRawOmrAnalysis: _resolveBoolSetting(
+        fileValue: fileValues['FORCE_RAW_OMR_ANALYSIS'],
+        runtimeValue: runtimeForceRawOmrAnalysis,
+        defaultValue: false,
       ),
       source: fileValues.isNotEmpty ? '.env.local' : 'String.fromEnvironment',
     );
@@ -48,6 +63,9 @@ class AppConfig {
     debugPrint('[Evalio] API_BASE_URL efectiva=${config.apiBaseUrl}');
     debugPrint(
       '[Evalio] OMR_SERVICE_BASE_URL efectiva=${config.omrServiceBaseUrl}',
+    );
+    debugPrint(
+      '[Evalio] FORCE_RAW_OMR_ANALYSIS efectivo=${config.forceRawOmrAnalysis}',
     );
 
     if (fileValues.isEmpty) {
@@ -63,6 +81,7 @@ class AppConfig {
   final String environment;
   final String apiBaseUrl;
   final String omrServiceBaseUrl;
+  final bool forceRawOmrAnalysis;
   final String source;
 
   static Future<Map<String, String>> _loadEnvAsset(String assetPath) async {
@@ -120,10 +139,36 @@ class AppConfig {
       return 'http://10.0.2.2:8000';
     }
 
-    return Uri(
-      scheme: parsed.scheme,
-      host: parsed.host,
-      port: 8000,
-    ).toString();
+    if (parsed.host.startsWith('api.')) {
+      return Uri(
+        scheme: parsed.scheme,
+        host: parsed.host.replaceFirst('api.', 'omr.'),
+      ).toString();
+    }
+
+    return Uri(scheme: parsed.scheme, host: parsed.host, port: 8000).toString();
+  }
+
+  static bool _resolveBoolSetting({
+    required String? fileValue,
+    required String runtimeValue,
+    required bool defaultValue,
+  }) {
+    final raw = (fileValue?.trim().isNotEmpty ?? false)
+        ? fileValue!.trim()
+        : runtimeValue.trim();
+
+    if (raw.isEmpty) {
+      return defaultValue;
+    }
+
+    return const {
+      '1',
+      'true',
+      'yes',
+      'on',
+      'si',
+      'sí',
+    }.contains(raw.toLowerCase());
   }
 }

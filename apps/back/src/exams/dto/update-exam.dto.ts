@@ -1,14 +1,16 @@
-import { Transform, type TransformFnParams } from 'class-transformer';
+import { Transform, Type, type TransformFnParams } from 'class-transformer';
 import {
   IsEnum,
-  IsIn,
   IsInt,
   IsOptional,
   IsString,
   MaxLength,
+  Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
-import { ExamStatus } from '@prisma/client';
+import { ExamStatus, ExamTemplateType, ExamType } from '@prisma/client';
+import { ExamSessionConfigDto } from './exam-session-config.dto';
 
 const trimString = ({ value }: TransformFnParams): unknown =>
   typeof value === 'string' ? value.trim() : value;
@@ -23,13 +25,26 @@ export class UpdateExamDto {
 
   @IsOptional()
   @IsInt()
-  @IsIn([20, 30, 50])
+  @Min(1)
   totalQuestions?: number;
 
   @IsOptional()
   @IsInt()
-  @IsIn([4, 5])
+  @Min(1)
   optionsCount?: number;
+
+  @IsOptional()
+  @IsEnum(ExamType)
+  type?: ExamType;
+
+  @IsOptional()
+  @IsEnum(ExamTemplateType)
+  templateType?: ExamTemplateType;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ExamSessionConfigDto)
+  sessionConfig?: ExamSessionConfigDto;
 
   @IsOptional()
   @IsEnum(ExamStatus)

@@ -87,6 +87,7 @@ class ScanPresenter constructor(
     }
 
     val canShut: Boolean get() = shutted
+    val isFlashEnabled: Boolean get() = flashEnabled
 
     fun shut() {
         if (isOpenRecently()) {

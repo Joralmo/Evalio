@@ -4,14 +4,22 @@ const bcrypt = require("bcrypt");
 const prisma = new PrismaClient();
 
 const TEMP_USER = {
-  email: "joralmopro@gmail.com",
-  password: "JoralmoPro",
-  fullName: "Joralmo Pro",
-  organizationName: "Evalio Local",
-  organizationSlug: "evalio-local",
+  email: process.env.EVALIO_SEED_EMAIL?.trim().toLowerCase(),
+  password: process.env.EVALIO_SEED_PASSWORD,
+  fullName: process.env.EVALIO_SEED_FULL_NAME?.trim() || "Evalio Owner",
+  organizationName:
+    process.env.EVALIO_SEED_ORGANIZATION_NAME?.trim() || "Evalio Local",
+  organizationSlug:
+    process.env.EVALIO_SEED_ORGANIZATION_SLUG?.trim() || "evalio-local",
 };
 
 async function main() {
+  if (!TEMP_USER.email || !TEMP_USER.password) {
+    throw new Error(
+      "Set EVALIO_SEED_EMAIL and EVALIO_SEED_PASSWORD before running this seed.",
+    );
+  }
+
   const passwordHash = await bcrypt.hash(TEMP_USER.password, 12);
 
   const organization = await prisma.organization.upsert({
@@ -88,7 +96,6 @@ async function main() {
   console.log("");
   console.log(`[evalio] Temporary user ${action} successfully.`);
   console.log(`[evalio] Email: ${user.email}`);
-  console.log(`[evalio] Password: ${TEMP_USER.password}`);
   console.log(
     `[evalio] Organization: ${user.organization.name} (${user.organization.slug})`,
   );

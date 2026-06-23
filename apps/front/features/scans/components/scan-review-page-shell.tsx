@@ -604,5 +604,5 @@ function normalizeStatusChoice(choice: string): Exclude<ScanReviewChoice, Answer
 }
 
 function isAnswerOption(choice: ScanReviewChoice): choice is AnswerOption {
-  return ["A", "B", "C", "D", "E"].includes(choice);
+  return ["A", "B", "C", "D", "E", "F", "G", "H"].includes(choice);
 }

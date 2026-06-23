@@ -6,6 +6,11 @@ import { CourseApiError } from "@/features/courses/courses.api";
 import { ExamForm } from "@/features/exams/components/exam-form";
 import { ExamList } from "@/features/exams/components/exam-list";
 import {
+  buildExamFormValues,
+  createEmptyExamValues,
+  getExamTypeLabel,
+} from "@/features/exams/exam-form.utils";
+import {
   createExam,
   downloadExamSheetsPdf,
   ExamApiError,
@@ -14,7 +19,6 @@ import {
   updateExam,
 } from "@/features/exams/exams.api";
 import type {
-  ExamFormValues,
   ExamInput,
   ExamItem,
 } from "@/features/exams/exams.types";
@@ -22,14 +26,6 @@ import { CircleHelp } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-
-const emptyExamValues: ExamFormValues = {
-  title: "",
-  totalQuestions: "20",
-  optionsCount: "4",
-  courseId: "",
-  status: "DRAFT",
-};
 
 export function ExamsPageShell() {
   const router = useRouter();
@@ -47,6 +43,8 @@ export function ExamsPageShell() {
 
   const selectedExam =
     exams.find((exam) => exam.id === selectedExamId) ?? null;
+  const selectedExamIsSimulacro =
+    selectedExam?.type === "SIMULACRO_ICFES";
 
   useEffect(() => {
     let cancelled = false;
@@ -245,7 +243,8 @@ export function ExamsPageShell() {
           Gestión de Exámenes
         </h1>
         <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-600">
-          Administra tus evaluaciones y genera hojas de respuesta OMR.
+          Administra exámenes estándar y simulacros por sesiones desde un mismo
+          lugar.
         </p>
       </section>
 
@@ -275,19 +274,37 @@ export function ExamsPageShell() {
                 Herramientas del examen
               </p>
               <p className="mt-2 text-sm leading-6 text-slate-600">
-                Gestiona la clave de respuestas, genera las hojas por
-                estudiante y descarga el PDF del examen seleccionado.
+                {selectedExamIsSimulacro
+                  ? "Este simulacro ya puede configurarse por sesiones y materias. La clave por bloques y las hojas especiales se activarán en los siguientes pasos."
+                  : "Gestiona la clave de respuestas, genera las hojas por estudiante, revisa capturas y consulta las calificaciones del examen seleccionado."}
               </p>
+
+              <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+                Formato actual:{" "}
+                <span className="font-semibold text-slate-950">
+                  {getExamTypeLabel(selectedExam.type)}
+                </span>
+              </div>
 
               <div className="mt-4 flex flex-col gap-3">
                 <div className="flex items-center gap-2">
-                  <Link
-                    href={`/dashboard/exams/${selectedExam.id}/answer-key`}
-                    className="inline-flex flex-1 items-center justify-center rounded-2xl bg-slate-950 px-4 py-2 text-sm font-semibold !text-white transition hover:bg-slate-800"
-                    style={{ color: "#ffffff" }}
-                  >
-                    Añadir respuestas al examen
-                  </Link>
+                  {selectedExamIsSimulacro ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="inline-flex flex-1 items-center justify-center rounded-2xl bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-500"
+                    >
+                      Clave del simulacro: siguiente fase
+                    </button>
+                  ) : (
+                    <Link
+                      href={`/dashboard/exams/${selectedExam.id}/answer-key`}
+                      className="inline-flex flex-1 items-center justify-center rounded-2xl bg-slate-950 px-4 py-2 text-sm font-semibold !text-white transition hover:bg-slate-800"
+                      style={{ color: "#ffffff" }}
+                    >
+                      Añadir respuestas al examen
+                    </Link>
+                  )}
 
                   <div className="group relative">
                     <button
@@ -313,17 +330,32 @@ export function ExamsPageShell() {
                   Revisión manual
                 </Link>
 
+                <Link
+                  href={`/dashboard/results?examId=${encodeURIComponent(
+                    selectedExam.id,
+                  )}&courseId=${encodeURIComponent(selectedExam.courseId)}`}
+                  className="inline-flex items-center justify-center rounded-2xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                  Ver calificaciones
+                </Link>
+
                 <button
                   type="button"
                   onClick={() => {
                     void handleGenerateSheets();
                   }}
-                  disabled={isGeneratingSheets || isDownloadingSheetsPdf}
+                  disabled={
+                    selectedExamIsSimulacro ||
+                    isGeneratingSheets ||
+                    isDownloadingSheetsPdf
+                  }
                   className="inline-flex items-center justify-center rounded-2xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {isGeneratingSheets
                     ? "Generando hojas..."
-                    : "Generar hojas"}
+                    : selectedExamIsSimulacro
+                      ? "Hojas del simulacro: siguiente fase"
+                      : "Generar hojas"}
                 </button>
 
                 <button
@@ -331,12 +363,18 @@ export function ExamsPageShell() {
                   onClick={() => {
                     void handleDownloadSheetsPdf();
                   }}
-                  disabled={isDownloadingSheetsPdf || isGeneratingSheets}
+                  disabled={
+                    selectedExamIsSimulacro ||
+                    isDownloadingSheetsPdf ||
+                    isGeneratingSheets
+                  }
                   className="inline-flex items-center justify-center rounded-2xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {isDownloadingSheetsPdf
                     ? "Descargando PDF..."
-                    : "Descargar PDF"}
+                    : selectedExamIsSimulacro
+                      ? "PDF del simulacro: siguiente fase"
+                      : "Descargar PDF"}
                 </button>
               </div>
 
@@ -353,14 +391,8 @@ export function ExamsPageShell() {
             mode={selectedExam ? "edit" : "create"}
             initialValues={
               selectedExam
-                ? {
-                    title: selectedExam.title,
-                    totalQuestions: String(selectedExam.totalQuestions),
-                    optionsCount: String(selectedExam.optionsCount),
-                    courseId: selectedExam.courseId,
-                    status: selectedExam.status,
-                  }
-                : emptyExamValues
+                ? buildExamFormValues(selectedExam)
+                : createEmptyExamValues()
             }
             courses={courses}
             isSubmitting={isSubmitting}

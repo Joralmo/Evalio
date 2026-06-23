@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
@@ -17,15 +18,52 @@ class ApiClient {
 
   Future<Map<String, dynamic>> getJson(String path, {String? token}) async {
     final uri = _buildUri(path);
-    developer.log(
-      'GET $uri',
-      name: 'Evalio.ApiClient',
-    );
-    final response = await _client
-        .get(uri, headers: _buildHeaders(token: token))
-        .timeout(const Duration(seconds: 20));
+    _logRequestStart(method: 'GET', uri: uri, token: token);
+    try {
+      final response = await _client
+          .get(uri, headers: _buildHeaders(token: token))
+          .timeout(const Duration(seconds: 20));
 
-    return _decodeJsonResponse(response);
+      return _decodeJsonResponse(response);
+    } on TimeoutException catch (error, stackTrace) {
+      _logTransportError(
+        method: 'GET',
+        uri: uri,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      throw ApiClientException(
+        'La solicitud tardó demasiado. Verifica la conexión con el servidor.',
+        statusCode: 0,
+        payload: {'uri': uri.toString(), 'type': 'timeout'},
+      );
+    } on SocketException catch (error, stackTrace) {
+      _logTransportError(
+        method: 'GET',
+        uri: uri,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      throw ApiClientException(
+        'No fue posible conectarse con el servidor.',
+        statusCode: 0,
+        payload: {
+          'uri': uri.toString(),
+          'type': 'socket',
+          'message': error.message,
+          'address': error.address?.address,
+          'port': error.port,
+        },
+      );
+    } catch (error, stackTrace) {
+      _logTransportError(
+        method: 'GET',
+        uri: uri,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
   }
 
   Future<Map<String, dynamic>> postJson(
@@ -34,19 +72,61 @@ class ApiClient {
     String? token,
   }) async {
     final uri = _buildUri(path);
-    developer.log(
-      'POST $uri bodyKeys=${body.keys.join(",")}',
-      name: 'Evalio.ApiClient',
+    _logRequestStart(
+      method: 'POST',
+      uri: uri,
+      token: token,
+      bodyKeys: body.keys.toList(),
     );
-    final response = await _client
-        .post(
-          uri,
-          headers: _buildHeaders(token: token),
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 20));
+    try {
+      final response = await _client
+          .post(
+            uri,
+            headers: _buildHeaders(token: token),
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 20));
 
-    return _decodeJsonResponse(response);
+      return _decodeJsonResponse(response);
+    } on TimeoutException catch (error, stackTrace) {
+      _logTransportError(
+        method: 'POST',
+        uri: uri,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      throw ApiClientException(
+        'La solicitud tardó demasiado. Verifica la conexión con el servidor.',
+        statusCode: 0,
+        payload: {'uri': uri.toString(), 'type': 'timeout'},
+      );
+    } on SocketException catch (error, stackTrace) {
+      _logTransportError(
+        method: 'POST',
+        uri: uri,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      throw ApiClientException(
+        'No fue posible conectarse con el servidor.',
+        statusCode: 0,
+        payload: {
+          'uri': uri.toString(),
+          'type': 'socket',
+          'message': error.message,
+          'address': error.address?.address,
+          'port': error.port,
+        },
+      );
+    } catch (error, stackTrace) {
+      _logTransportError(
+        method: 'POST',
+        uri: uri,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
   }
 
   Future<Map<String, dynamic>> postMultipart(
@@ -57,9 +137,11 @@ class ApiClient {
     String? token,
   }) async {
     final uri = _buildUri(path);
-    developer.log(
-      'MULTIPART POST $uri file=${file.path}',
-      name: 'Evalio.ApiClient',
+    _logRequestStart(
+      method: 'MULTIPART POST',
+      uri: uri,
+      token: token,
+      extra: 'file=${file.path}',
     );
     final request = http.MultipartRequest('POST', uri);
     request.headers.addAll(
@@ -74,12 +156,52 @@ class ApiClient {
       ),
     );
 
-    final streamedResponse = await request.send().timeout(
-      const Duration(seconds: 30),
-    );
-    final response = await http.Response.fromStream(streamedResponse);
+    try {
+      final streamedResponse = await request.send().timeout(
+        const Duration(seconds: 30),
+      );
+      final response = await http.Response.fromStream(streamedResponse);
 
-    return _decodeJsonResponse(response);
+      return _decodeJsonResponse(response);
+    } on TimeoutException catch (error, stackTrace) {
+      _logTransportError(
+        method: 'MULTIPART POST',
+        uri: uri,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      throw ApiClientException(
+        'La subida tardó demasiado. Verifica la conexión con el servidor.',
+        statusCode: 0,
+        payload: {'uri': uri.toString(), 'type': 'timeout'},
+      );
+    } on SocketException catch (error, stackTrace) {
+      _logTransportError(
+        method: 'MULTIPART POST',
+        uri: uri,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      throw ApiClientException(
+        'No fue posible conectarse con el servidor.',
+        statusCode: 0,
+        payload: {
+          'uri': uri.toString(),
+          'type': 'socket',
+          'message': error.message,
+          'address': error.address?.address,
+          'port': error.port,
+        },
+      );
+    } catch (error, stackTrace) {
+      _logTransportError(
+        method: 'MULTIPART POST',
+        uri: uri,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
   }
 
   void dispose() {
@@ -109,10 +231,11 @@ class ApiClient {
   Map<String, dynamic> _decodeJsonResponse(http.Response response) {
     final payload = _decodePayload(response.body);
 
-    developer.log(
-      'Respuesta HTTP ${response.statusCode} para ${response.request?.url}',
-      name: 'Evalio.ApiClient',
-    );
+    final responseSummary =
+        'Respuesta HTTP ${response.statusCode} para ${response.request?.url} '
+        'payload=${_summarizePayloadForLog(payload)}';
+    developer.log(responseSummary, name: 'Evalio.ApiClient');
+    debugPrint('[Evalio.ApiClient] $responseSummary');
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiClientException(
@@ -181,6 +304,76 @@ class ApiClient {
     }
 
     return 'No fue posible completar la solicitud.';
+  }
+
+  void _logRequestStart({
+    required String method,
+    required Uri uri,
+    String? token,
+    List<String>? bodyKeys,
+    String? extra,
+  }) {
+    final buffer = StringBuffer()
+      ..write('$method $uri')
+      ..write(' token=${token != null && token.isNotEmpty ? "yes" : "no"}');
+    if (bodyKeys != null && bodyKeys.isNotEmpty) {
+      buffer.write(' bodyKeys=${bodyKeys.join(",")}');
+    }
+    if (extra != null && extra.isNotEmpty) {
+      buffer.write(' $extra');
+    }
+    final message = buffer.toString();
+    developer.log(message, name: 'Evalio.ApiClient');
+    debugPrint('[Evalio.ApiClient] $message');
+  }
+
+  void _logTransportError({
+    required String method,
+    required Uri uri,
+    required Object error,
+    required StackTrace stackTrace,
+  }) {
+    final message = '$method $uri failed with ${error.runtimeType}: $error';
+    developer.log(
+      message,
+      name: 'Evalio.ApiClient',
+      error: error,
+      stackTrace: stackTrace,
+      level: 1000,
+    );
+    debugPrint('[Evalio.ApiClient] $message');
+    debugPrint('[Evalio.ApiClient] stackTrace=$stackTrace');
+  }
+
+  String _summarizePayloadForLog(dynamic payload) {
+    if (payload == null) {
+      return 'null';
+    }
+    if (payload is Map<String, dynamic>) {
+      final sanitized = payload.map((key, value) {
+        final normalizedKey = key.toLowerCase();
+        if (normalizedKey.contains('token') ||
+            normalizedKey.contains('password')) {
+          return MapEntry<String, dynamic>(key, '***');
+        }
+        if (value is String && value.length > 180) {
+          return MapEntry<String, dynamic>(
+            key,
+            '${value.substring(0, 180)}...',
+          );
+        }
+        return MapEntry<String, dynamic>(key, value);
+      });
+      return sanitized.toString();
+    }
+    if (payload is List) {
+      return 'List(len=${payload.length})';
+    }
+    final text = payload.toString();
+    if (text.length <= 180) {
+      return text;
+    }
+    return '${text.substring(0, 180)}...';
   }
 }
 

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "active": {
+    "bubble": {
+      "path": "bubble-model-micro-cnn.json",
+      "version": "bubble-fill-micro-cnn/v1",
+      "kind": "bubble_fill_classifier"
+    },
+    "barcode": {
+      "path": "barcode-model.json",
+      "version": "barcode-window-gaussian/v1",
+      "kind": "barcode_window_classifier"
+    },
+    "marker": {
+      "path": "marker-model.json",
+      "version": "marker-patch-gaussian/v1",
+      "kind": "marker_patch_classifier"
+    }
+  }
+}

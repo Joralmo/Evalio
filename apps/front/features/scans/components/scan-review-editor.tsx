@@ -1,5 +1,6 @@
 "use client";
 
+import type { AnswerOption } from "@/features/exams/exams.types";
 import { buildScanImageUrl } from "@/features/scans/scans.api";
 import { ScanReviewHistory } from "@/features/scans/components/scan-review-history";
 import type {
@@ -9,7 +10,6 @@ import type {
   ScanReviewDraftAnswer,
 } from "@/features/scans/scans.types";
 import type { StudentItem } from "@/features/students/students.types";
-import { publicEnv } from "@/lib/env";
 import Image from "next/image";
 import { useMemo, useState } from "react";
 
@@ -32,7 +32,7 @@ interface ScanReviewEditorProps {
 }
 
 const reviewStatusChoices: Array<{
-  value: Exclude<ScanReviewChoice, "A" | "B" | "C" | "D" | "E">;
+  value: Exclude<ScanReviewChoice, AnswerOption>;
   label: string;
 }> = [
   { value: "BLANK", label: "En blanco" },
@@ -60,16 +60,22 @@ export function ScanReviewEditor({
   const [hasImageError, setHasImageError] = useState(false);
 
   const imageSrc = useMemo(
-    () => buildScanImageUrl(scan.imageUrl, publicEnv.apiUrl),
-    [scan.imageUrl],
+    () => buildScanImageUrl(scan.imageUrl, scan.id),
+    [scan.id, scan.imageUrl],
   );
 
   const allowedOptions = useMemo(() => {
-    const optionsCount = scan.exam.optionsCount ?? 4;
-    return ["A", "B", "C", "D", "E"].slice(0, optionsCount) as Array<
-      "A" | "B" | "C" | "D" | "E"
-    >;
-  }, [scan.exam.optionsCount]);
+    return draftAnswers.reduce<Record<number, AnswerOption[]>>(
+      (accumulator, answer) => {
+        accumulator[answer.questionNumber] = resolveAllowedOptionsForQuestion(
+          scan,
+          answer.questionNumber,
+        );
+        return accumulator;
+      },
+      {},
+    );
+  }, [draftAnswers, scan]);
 
   return (
     <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-sm">
@@ -290,48 +296,69 @@ export function ScanReviewEditor({
             </div>
           ) : (
             <div className="mt-5 grid gap-4 md:grid-cols-2">
-              {draftAnswers.map((answer) => (
-                <div
-                  key={answer.questionNumber}
-                  className="rounded-3xl border border-slate-200 bg-white p-4"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="text-sm font-semibold text-slate-950">
-                      Pregunta {answer.questionNumber}
-                    </p>
-                    <span className="text-xs uppercase tracking-[0.18em] text-slate-500">
-                      {formatChoiceLabel(answer.choice)}
-                    </span>
-                  </div>
+              {draftAnswers.map((answer) => {
+                const presentation = resolveQuestionPresentation(
+                  scan,
+                  answer.questionNumber,
+                );
 
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {allowedOptions.map((option) => (
-                      <ChoiceButton
-                        key={option}
-                        label={option}
-                        isActive={answer.choice === option}
-                        onClick={() => {
-                          onChoiceChange(answer.questionNumber, option);
-                        }}
-                      />
-                    ))}
-                  </div>
+                return (
+                  <div
+                    key={answer.questionNumber}
+                    className="rounded-3xl border border-slate-200 bg-white p-4"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-slate-950">
+                          {presentation.title}
+                        </p>
+                        {presentation.subtitle ? (
+                          <p className="mt-1 text-xs uppercase tracking-[0.18em] text-slate-500">
+                            {presentation.subtitle}
+                          </p>
+                        ) : null}
+                      </div>
+                      <span className="text-xs uppercase tracking-[0.18em] text-slate-500">
+                        {formatChoiceLabel(answer.choice)}
+                      </span>
+                    </div>
 
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {reviewStatusChoices.map((choice) => (
-                      <ChoiceButton
-                        key={choice.value}
-                        label={choice.label}
-                        isActive={answer.choice === choice.value}
-                        onClick={() => {
-                          onChoiceChange(answer.questionNumber, choice.value);
-                        }}
-                        compact
-                      />
-                    ))}
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {(
+                        allowedOptions[answer.questionNumber] ?? [
+                          "A",
+                          "B",
+                          "C",
+                          "D",
+                        ]
+                      ).map((option) => (
+                        <ChoiceButton
+                          key={option}
+                          label={option}
+                          isActive={answer.choice === option}
+                          onClick={() => {
+                            onChoiceChange(answer.questionNumber, option);
+                          }}
+                        />
+                      ))}
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {reviewStatusChoices.map((choice) => (
+                        <ChoiceButton
+                          key={choice.value}
+                          label={choice.label}
+                          isActive={answer.choice === choice.value}
+                          onClick={() => {
+                            onChoiceChange(answer.questionNumber, choice.value);
+                          }}
+                          compact
+                        />
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -366,6 +393,74 @@ function ChoiceButton({
       {label}
     </button>
   );
+}
+
+function resolveAllowedOptionsForQuestion(
+  scan: ScanDetailItem,
+  questionNumber: number,
+): AnswerOption[] {
+  const allOptions: AnswerOption[] = [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H",
+  ];
+
+  const sessionConfig = scan.exam.sessionConfig;
+  if (sessionConfig?.sessions?.length) {
+    for (const session of sessionConfig.sessions) {
+      for (const section of session.sections) {
+        if (
+          questionNumber >= section.questionStart &&
+          questionNumber <= section.questionEnd &&
+          section.optionLabels.length > 0
+        ) {
+          return [...section.optionLabels];
+        }
+      }
+    }
+  }
+
+  const optionsCount = scan.exam.optionsCount ?? 4;
+  return allOptions.slice(0, optionsCount);
+}
+
+function resolveQuestionPresentation(
+  scan: ScanDetailItem,
+  questionNumber: number,
+): {
+  title: string;
+  subtitle: string | null;
+} {
+  const sessionConfig = scan.exam.sessionConfig;
+  if (sessionConfig?.sessions?.length) {
+    for (const session of sessionConfig.sessions) {
+      for (const section of session.sections) {
+        if (
+          questionNumber >= section.questionStart &&
+          questionNumber <= section.questionEnd
+        ) {
+          const displayQuestionNumber =
+            section.displayQuestionStart +
+            (questionNumber - section.questionStart);
+
+          return {
+            title: `Sesión ${session.sessionNumber} · Pregunta ${displayQuestionNumber}`,
+            subtitle: section.name,
+          };
+        }
+      }
+    }
+  }
+
+  return {
+    title: `Pregunta ${questionNumber}`,
+    subtitle: null,
+  };
 }
 
 function InfoCard({

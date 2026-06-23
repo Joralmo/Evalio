@@ -39,6 +39,7 @@ class CropPresenter(
                 ?: 1920, Bitmap.Config.ARGB_8888
         )
         Utils.matToBitmap(picture, bitmap, true)
+        iCropView.getPaperRect().setPreviewBitmap(bitmap)
         iCropView.getPaper().setImageBitmap(bitmap)
     }
 
@@ -58,7 +59,7 @@ class CropPresenter(
         }
             .subscribeOn(Schedulers.computation())
             .observeOn(AndroidSchedulers.mainThread())
-            .subscribe { pc ->
+            .subscribe({ pc ->
                 Log.i(TAG, "cropped picture: $pc")
                 croppedPicture = pc
                 croppedBitmap =
@@ -67,7 +68,9 @@ class CropPresenter(
                 iCropView.getCroppedPaper().setImageBitmap(croppedBitmap)
                 iCropView.getPaper().visibility = View.GONE
                 iCropView.getPaperRect().visibility = View.GONE
-            }
+            }, { error ->
+                Log.e(TAG, "crop failed", error)
+            })
     }
 
     fun enhance() {

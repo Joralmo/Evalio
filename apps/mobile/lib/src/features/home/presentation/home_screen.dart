@@ -1,37 +1,42 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../../../app/theme/brand_palette.dart';
+import '../../../app/theme/theme_controller.dart';
+import '../../../app/widgets/evalio_logo.dart';
 import '../../../core/http/api_client.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../auth/domain/auth_models.dart';
-import '../../exams/domain/exam_models.dart';
+import '../../exams/application/exams_controller.dart';
 import '../../exams/data/exams_repository.dart';
-import '../../exams/presentation/exams_screen.dart';
+import '../../exams/domain/exam_models.dart';
+import '../../exams/presentation/exam_detail_screen.dart';
 import '../../scans/application/local_scans_controller.dart';
 import '../../scans/data/local_scans_repository.dart';
-import '../../scans/data/scans_upload_repository.dart';
-import '../../scans/domain/captured_scan_draft.dart';
 import '../../scans/domain/local_scan_record.dart';
-import '../../scans/presentation/scan_capture_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     required this.authController,
     required this.apiClient,
+    required this.themeController,
     super.key,
   });
 
   final AuthController authController;
   final ApiClient apiClient;
+  final ThemeController themeController;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  MobileExam? _selectedExam;
   late final LocalScansController _localScansController;
-  late final ScansUploadRepository _scansUploadRepository;
-  late final ExamsRepository _examsRepository;
+  late final ExamsController _examsController;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
 
   @override
   void initState() {
@@ -39,902 +44,454 @@ class _HomeScreenState extends State<HomeScreen> {
     _localScansController = LocalScansController(
       repository: const LocalScansRepository(),
     );
-    _examsRepository = ExamsRepository(apiClient: widget.apiClient);
-    _scansUploadRepository = ScansUploadRepository(apiClient: widget.apiClient);
+    _examsController = ExamsController(
+      repository: ExamsRepository(apiClient: widget.apiClient),
+      token: widget.authController.session?.token ?? '',
+    );
+    _searchController.addListener(_handleSearchChanged);
     _localScansController.loadScans();
+    unawaited(_loadExams());
   }
 
   @override
   void dispose() {
+    _searchController
+      ..removeListener(_handleSearchChanged)
+      ..dispose();
     _localScansController.dispose();
+    _examsController.dispose();
     super.dispose();
   }
 
-  Future<void> _openExams() async {
+  Future<void> _loadExams({bool refresh = false}) async {
     final session = widget.authController.session;
     if (session == null) {
       return;
     }
 
-    final selectedExam = await Navigator.of(context).push<MobileExam>(
-      MaterialPageRoute<MobileExam>(
-        builder: (context) => ExamsScreen(
-          apiClient: widget.apiClient,
-          session: session,
-          initialSelection: _selectedExam,
-        ),
-      ),
-    );
+    await _examsController.loadExams(refresh: refresh);
+  }
 
-    if (!mounted || selectedExam == null) {
-      return;
-    }
-
+  void _handleSearchChanged() {
     setState(() {
-      _selectedExam = selectedExam;
+      _searchQuery = _searchController.text.trim().toLowerCase();
     });
   }
 
-  Future<void> _openScanCapture() async {
-    final selectedExam = _selectedExam;
+  Future<void> _openExamDetail(MobileExam exam) async {
     final session = widget.authController.session;
-    if (selectedExam == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Selecciona un examen antes de abrir el escáner.'),
-        ),
-      );
-      return;
-    }
-
     if (session == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Tu sesión no está lista. Entra de nuevo para continuar.'),
-        ),
-      );
       return;
     }
 
-    MobileExamAnswerKey? answerKey;
-    List<MobileExamSheet> examSheets = const <MobileExamSheet>[];
-    try {
-      answerKey = await _examsRepository.getAnswerKey(
-        session.token,
-        selectedExam.id,
-      );
-    } catch (_) {
-      answerKey = null;
-    }
-
-    try {
-      examSheets = await _examsRepository.listSheets(
-        session.token,
-        selectedExam.id,
-      );
-    } catch (_) {
-      examSheets = const <MobileExamSheet>[];
-    }
-
-    final capturedScan = await Navigator.of(context).push<CapturedScanDraft>(
-      MaterialPageRoute<CapturedScanDraft>(
-        builder: (context) => ScanCaptureScreen(
-          exam: selectedExam,
-          answerKey: answerKey,
-          examSheets: examSheets,
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (context) => ExamDetailScreen(
+          exam: exam,
+          session: session,
           apiClient: widget.apiClient,
-          authToken: session.token,
+          localScansController: _localScansController,
+          themeController: widget.themeController,
         ),
       ),
     );
-
-    if (!mounted || capturedScan == null) {
-      return;
-    }
-
-    try {
-      await _localScansController.saveCapturedScan(capturedScan);
-      final savedScan = _localScansController.scans.isNotEmpty
-          ? _localScansController.scans.first
-          : null;
-
-      if (!mounted) {
-        return;
-      }
-
-      if (savedScan == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('La imagen quedó guardada en este dispositivo.'),
-          ),
-        );
-        return;
-      }
-
-      final localOmrResult = savedScan.localOmrResult;
-      final feedbackMessage = localOmrResult == null
-          ? 'La captura quedó guardada en este dispositivo.'
-          : _buildLocalOmrFeedback(localOmrResult);
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(feedbackMessage)),
-      );
-    } catch (_) {
-      if (!mounted) {
-        return;
-      }
-
-      final detailedError =
-          _localScansController.errorMessage ??
-          'No fue posible guardar la captura localmente.';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(detailedError)),
-      );
-    }
   }
 
-  String _buildLocalOmrFeedback(LocalOmrResult result) {
-    final identifiedStudent = result.recognizedStudentName;
-
-    if (result.failureMessage != null && result.failureMessage!.isNotEmpty) {
-      return 'La captura quedó guardada. El análisis OMR falló: ${result.failureMessage!}';
+  List<MobileExam> _filteredExams(List<MobileExam> exams) {
+    if (_searchQuery.isEmpty) {
+      return exams;
     }
 
-    if (result.score != null && result.maxScore != null) {
-      final formattedScore = result.score!.toStringAsFixed(
-        result.score! % 1 == 0 ? 0 : 1,
-      );
-      final formattedMax = result.maxScore!.toStringAsFixed(
-        result.maxScore! % 1 == 0 ? 0 : 1,
-      );
-      final identitySuffix = identifiedStudent == null
-          ? ''
-          : ' Hoja reconocida: $identifiedStudent.';
-      return 'Lectura OMR lista: $formattedScore/$formattedMax, ${result.detectedCount} respuestas detectadas y ${result.blankCount} en blanco.$identitySuffix';
-    }
-
-    if (identifiedStudent != null) {
-      return 'La captura quedó guardada. El servicio OMR detectó ${result.detectedCount} respuestas y reconoció la hoja de $identifiedStudent.';
-    }
-
-    return 'La captura quedó guardada. El servicio OMR detectó ${result.detectedCount} respuestas y ${result.blankCount} en blanco.';
-  }
-
-  Future<void> _retryLocalScan(String scanId) async {
-    await _localScansController.retryScan(scanId);
-    await _syncLocalScan(scanId, showFeedback: true);
-  }
-
-  Future<void> _syncLocalScan(
-    String scanId, {
-    bool showFeedback = false,
-  }) async {
-    final session = widget.authController.session;
-    final scan = _localScansController.findById(scanId);
-
-    if (session == null || scan == null) {
-      return;
-    }
-
-    try {
-      await _localScansController.markUploadAttempt(scanId);
-      var receipt = await _scansUploadRepository.uploadScan(
-        scan,
-        token: session.token,
-      );
-      if (scan.localOmrResult != null &&
-          scan.localOmrResult!.recognizedExamSheetId != null &&
-          scan.localOmrResult!.recognizedExamSheetId!.isNotEmpty) {
-        receipt = await _scansUploadRepository.submitAutomaticReview(
-          receipt.id,
-          scan: scan,
-          token: session.token,
-        );
-      }
-      await _localScansController.markRemoteStatus(
-        scanId,
-        remoteScanId: receipt.id,
-        remoteStatus: receipt.status,
-      );
-
-      if (!mounted || !showFeedback) {
-        return;
-      }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            receipt.status == LocalScanStatus.graded ||
-                    receipt.status == LocalScanStatus.reviewed
-                ? 'La captura se envió y quedó calificada.'
-                : 'La captura se envió correctamente.',
-          ),
-        ),
-      );
-    } catch (error) {
-      final message = error.toString().replaceFirst(
-        RegExp(r'^ApiClientException\(\d+\):\s*'),
-        '',
-      );
-      await _localScansController.markFailed(scanId, errorMessage: message);
-
-      if (!mounted || !showFeedback) {
-        return;
-      }
-
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message)));
-    }
+    return exams.where((exam) {
+      final haystack =
+          '${exam.displayTitle} ${exam.course.displayName} ${exam.statusLabel}'
+              .toLowerCase();
+      return haystack.contains(_searchQuery);
+    }).toList();
   }
 
   @override
   Widget build(BuildContext context) {
     final session = widget.authController.session;
     final user = session?.user;
+    final palette = BrandPalette.of(context);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Evalio'),
-        actions: [
-          IconButton(
-            onPressed: widget.authController.isBusy
-                ? null
-                : () {
-                    widget.authController.logout();
-                  },
-            icon: const Icon(Icons.logout),
-            tooltip: 'Cerrar sesión',
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            _WelcomeCard(
-              user: user,
-            ),
-            const SizedBox(height: 16),
-            _ScanExamCard(selectedExam: _selectedExam, onOpenExams: _openExams),
-            const SizedBox(height: 16),
-            _CaptureCard(
-              selectedExam: _selectedExam,
-              isSaving: _localScansController.isSaving,
-              onOpenCamera: _openScanCapture,
-            ),
-            const SizedBox(height: 16),
-            AnimatedBuilder(
-              animation: _localScansController,
-              builder: (context, _) {
-                return _LocalScansCard(
-                  scans: _localScansController.scans,
-                  isLoading: _localScansController.isLoading,
-                  errorMessage: _localScansController.errorMessage,
-                  onRetry: _retryLocalScan,
-                );
-              },
-            ),
-            const SizedBox(height: 16),
-            const _FeatureSection(),
-          ],
-        ),
-      ),
-    );
-  }
-}
+    return AnimatedBuilder(
+      animation: Listenable.merge([_localScansController, _examsController]),
+      builder: (context, _) {
+        final exams = _filteredExams(_examsController.exams);
 
-class _ScanExamCard extends StatelessWidget {
-  const _ScanExamCard({required this.selectedExam, required this.onOpenExams});
-
-  final MobileExam? selectedExam;
-  final VoidCallback onOpenExams;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Examen para captura',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF0F172A),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              selectedExam == null
-                  ? 'Todavía no has seleccionado un examen. Elige uno antes de continuar.'
-                  : '${selectedExam!.title}\n${selectedExam!.course.name} (${selectedExam!.course.code})\n${selectedExam!.totalQuestions} preguntas · ${selectedExam!.statusLabel}',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: const Color(0xFF475569),
-                height: 1.45,
-              ),
-            ),
-            const SizedBox(height: 18),
-            FilledButton.icon(
-              onPressed: onOpenExams,
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF0B6E4F),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 14,
-                ),
-              ),
-              icon: const Icon(Icons.assignment_outlined),
-              label: Text(
-                selectedExam == null ? 'Elegir examen' : 'Cambiar examen',
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CaptureCard extends StatelessWidget {
-  const _CaptureCard({
-    required this.selectedExam,
-    required this.isSaving,
-    required this.onOpenCamera,
-  });
-
-  final MobileExam? selectedExam;
-  final bool isSaving;
-  final VoidCallback onOpenCamera;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Escaneo guiado',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF0F172A),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              selectedExam == null
-                  ? 'El escáner asistido estará disponible cuando ya tengas un examen seleccionado.'
-                  : 'Abre el escáner asistido para detectar bordes, corregir la hoja y leer respuestas con mejor precisión en este dispositivo. El envío al servidor queda manual.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: const Color(0xFF475569),
-                height: 1.45,
-              ),
-            ),
-            if (isSaving) ...[
-              const SizedBox(height: 14),
-              Text(
-                'Guardando captura en la cola local...',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: const Color(0xFF0B6E4F),
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-            const SizedBox(height: 18),
-            FilledButton.icon(
-              onPressed: onOpenCamera,
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF0B6E4F),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 14,
-                ),
-              ),
-              icon: const Icon(Icons.document_scanner_outlined),
-              label: const Text('Abrir escáner'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _LocalScansCard extends StatelessWidget {
-  const _LocalScansCard({
-    required this.scans,
-    required this.isLoading,
-    required this.errorMessage,
-    required this.onRetry,
-  });
-
-  final List<LocalScanRecord> scans;
-  final bool isLoading;
-  final String? errorMessage;
-  final Future<void> Function(String scanId) onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Capturas guardadas',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF0F172A),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'Aquí se guardan las capturas leídas en este dispositivo. Puedes enviarlas al servidor solo cuando lo decidas.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: const Color(0xFF475569),
-                height: 1.45,
-              ),
-            ),
-            if (errorMessage != null) ...[
-              const SizedBox(height: 14),
-              Text(
-                errorMessage!,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: const Color(0xFFB91C1C),
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
-            if (isLoading)
-              const Center(child: CircularProgressIndicator())
-            else if (scans.isEmpty)
-              Text(
-                'Todavía no hay capturas guardadas en este dispositivo.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: const Color(0xFF64748B),
-                ),
-              )
-            else
-              ...scans
-                  .take(5)
-                  .map(
-                    (scan) => Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: _LocalScanItem(
-                        scan: scan,
-                        onRetry: () => onRetry(scan.id),
-                      ),
-                    ),
-                  ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _LocalScanItem extends StatelessWidget {
-  const _LocalScanItem({required this.scan, required this.onRetry});
-
-  final LocalScanRecord scan;
-  final Future<void> Function() onRetry;
-
-  Color get _statusColor {
-    switch (scan.status) {
-      case LocalScanStatus.uploaded:
-        return const Color(0xFF1D4ED8);
-      case LocalScanStatus.processing:
-        return const Color(0xFF0284C7);
-      case LocalScanStatus.needsReview:
-        return const Color(0xFFD97706);
-      case LocalScanStatus.reviewed:
-        return const Color(0xFF7C3AED);
-      case LocalScanStatus.graded:
-        return const Color(0xFF0B6E4F);
-      case LocalScanStatus.failed:
-        return const Color(0xFFB91C1C);
-      case LocalScanStatus.pending:
-        return const Color(0xFF92400E);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final capturedAt = DateTime.tryParse(scan.createdAt);
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+        return Scaffold(
+          backgroundColor: palette.backgroundTop,
+          appBar: AppBar(
+            backgroundColor: palette.backgroundTop,
+            foregroundColor: palette.textPrimary,
+            title: Row(
               children: [
-                Expanded(
-                  child: Text(
-                    scan.examTitle,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF0F172A),
-                    ),
-                  ),
-                ),
-                _Pill(
-                  label: scan.status.label,
-                  backgroundColor: _statusColor.withValues(alpha: 0.14),
-                  textColor: _statusColor,
-                ),
+                const EvalioLogo(size: 30, radius: 9),
+                const SizedBox(width: 10),
+                const Text('Evalio'),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Archivo: ${scan.fileName}\nCapturado: ${_formatCapturedAt(capturedAt)}\nIntentos: ${scan.attemptCount}',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: const Color(0xFF475569),
-                height: 1.45,
+            actions: [
+              IconButton(
+                onPressed: _examsController.isRefreshing
+                    ? null
+                    : () => _loadExams(refresh: true),
+                tooltip: 'Actualizar',
+                icon: _examsController.isRefreshing
+                    ? SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: palette.textPrimary,
+                        ),
+                      )
+                    : const Icon(Icons.refresh_rounded),
+              ),
+              IconButton(
+                onPressed: widget.themeController.toggle,
+                tooltip: palette.isDark
+                    ? 'Pasar a modo claro'
+                    : 'Pasar a modo oscuro',
+                icon: Icon(
+                  palette.isDark
+                      ? Icons.light_mode_rounded
+                      : Icons.dark_mode_rounded,
+                ),
+              ),
+              IconButton(
+                onPressed: widget.authController.isBusy
+                    ? null
+                    : widget.authController.logout,
+                tooltip: 'Salir',
+                icon: const Icon(Icons.logout_rounded),
+              ),
+            ],
+          ),
+          body: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  palette.backgroundTop,
+                  palette.backgroundMiddle,
+                  palette.backgroundBottom,
+                ],
               ),
             ),
-            if (scan.lastError != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                scan.lastError!,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: const Color(0xFFB91C1C),
+            child: SafeArea(
+              child: RefreshIndicator(
+                onRefresh: () => _loadExams(refresh: true),
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                  children: [
+                    _HomeHeader(user: user),
+                    const SizedBox(height: 18),
+                    _SearchField(controller: _searchController),
+                    const SizedBox(height: 24),
+                    _SectionTitle(
+                      title: 'Tus evaluaciones',
+                      trailing: Text(
+                        '${_examsController.exams.length} disponibles',
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: palette.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (_examsController.status == ExamsStatus.loading &&
+                        _examsController.exams.isEmpty)
+                      const _LoadingCard()
+                    else if (_examsController.status == ExamsStatus.error &&
+                        _examsController.exams.isEmpty)
+                      _ErrorCard(
+                        message:
+                            cleanUserFacingText(
+                              _examsController.errorMessage ?? '',
+                            ).trim().isEmpty
+                            ? 'No pudimos cargar tus evaluaciones.'
+                            : cleanUserFacingText(
+                                _examsController.errorMessage ?? '',
+                              ),
+                        onRetry: () => _loadExams(refresh: true),
+                      )
+                    else if (exams.isEmpty)
+                      const _EmptySearchCard()
+                    else
+                      ...exams.map(
+                        (exam) => Padding(
+                          padding: const EdgeInsets.only(bottom: 14),
+                          child: _ExamListCard(
+                            exam: exam,
+                            scans: _localScansController.scans
+                                .where((scan) => scan.examId == exam.id)
+                                .toList(),
+                            onTap: () => _openExamDetail(exam),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-            ],
-            if (scan.localOmrResult != null) ...[
-              const SizedBox(height: 10),
-              _LocalOmrSummary(scan: scan),
-            ],
-            if (scan.status == LocalScanStatus.failed ||
-                scan.status == LocalScanStatus.pending) ...[
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: onRetry,
-                  icon: const Icon(Icons.refresh),
-                  label: Text(
-                    scan.status == LocalScanStatus.pending
-                        ? 'Enviar al servidor'
-                        : 'Reintentar',
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+            ),
+          ),
+        );
+      },
     );
-  }
-
-  String _formatCapturedAt(DateTime? capturedAt) {
-    if (capturedAt == null) {
-      return 'Sin fecha';
-    }
-
-    final month = capturedAt.month.toString().padLeft(2, '0');
-    final day = capturedAt.day.toString().padLeft(2, '0');
-    final hour = capturedAt.hour.toString().padLeft(2, '0');
-    final minute = capturedAt.minute.toString().padLeft(2, '0');
-    return '$day/$month ${capturedAt.year} $hour:$minute';
   }
 }
 
-class _LocalOmrSummary extends StatelessWidget {
-  const _LocalOmrSummary({required this.scan});
-
-  final LocalScanRecord scan;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final result = scan.localOmrResult!;
-    final detectedAnswers = result.answers.where((answer) => answer.isFilled);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          result.score != null && result.maxScore != null
-              ? 'Calificación preliminar: ${_formatScore(result.score!)} / ${_formatScore(result.maxScore!)}'
-              : 'Lectura preliminar del servicio OMR',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: const Color(0xFF0F172A),
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Detectadas: ${result.detectedCount} · En blanco: ${result.blankCount} · Dudosas: ${result.ambiguousCount + result.multipleCount}',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: const Color(0xFF475569),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          result.recognizedStudentName != null &&
-                  result.recognizedStudentName!.trim().isNotEmpty
-              ? 'Hoja asignable a: ${result.recognizedStudentName} (${result.recognizedStudentCode ?? 'sin código'})'
-              : (result.recognizedSheetCode != null
-                    ? 'Código leído sin coincidencia: ${result.recognizedSheetCode}'
-                    : 'El servicio OMR todavía no identificó la hoja del estudiante.'),
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: result.recognizedExamSheetId != null
-                ? const Color(0xFF0B6E4F)
-                : const Color(0xFFB45309),
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        if (result.correctCount != null && result.incorrectCount != null) ...[
-          const SizedBox(height: 4),
-          Text(
-            result.isReliableForGrading
-                ? 'Correctas: ${result.correctCount} · Incorrectas: ${result.incorrectCount}'
-                : 'Correctas detectadas: ${result.correctCount} · Incorrectas detectadas: ${result.incorrectCount}',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: const Color(0xFF475569),
-            ),
-          ),
-        ],
-        if (result.failureMessage != null && result.failureMessage!.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Text(
-            result.failureMessage!,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: const Color(0xFFB91C1C),
-            ),
-          ),
-        ],
-        if (result.reviewReasons.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: result.reviewReasons
-                .map(
-                  (reason) => _Pill(
-                    label: _mapReviewReason(reason),
-                    backgroundColor: const Color(0xFFFFF7ED),
-                    textColor: const Color(0xFFB45309),
-                  ),
-                )
-                .toList(),
-          ),
-        ],
-        if (detectedAnswers.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: detectedAnswers
-                .map(
-                  (answer) => _Pill(
-                    label:
-                        '${answer.questionNumber}:${answer.selectedOption ?? "-"}',
-                    backgroundColor: answer.isCorrect == true
-                        ? const Color(0xFFE8F7EF)
-                        : (answer.isCorrect == false
-                              ? const Color(0xFFFFEAEA)
-                              : const Color(0xFFE2E8F0)),
-                    textColor: answer.isCorrect == true
-                        ? const Color(0xFF0B6E4F)
-                        : (answer.isCorrect == false
-                              ? const Color(0xFFB91C1C)
-                              : const Color(0xFF334155)),
-                  ),
-                )
-                .toList(),
-          ),
-        ],
-      ],
-    );
-  }
-
-  String _formatScore(double value) {
-    return value % 1 == 0 ? value.toStringAsFixed(0) : value.toStringAsFixed(1);
-  }
-
-  String _mapReviewReason(String reason) {
-    switch (reason) {
-      case 'documentNotDetected':
-        return 'Documento no detectado';
-      case 'weakDocumentConfidence':
-        return 'Confianza baja del documento';
-      case 'weakAlignmentConfidence':
-        return 'Alineación baja';
-      case 'weakIdentityConfidence':
-        return 'Identidad no confiable';
-      case 'weakBubbleConfidence':
-        return 'Lectura débil';
-      case 'ambiguousBubble':
-        return 'Marcas ambiguas';
-      case 'multipleBubbleMarks':
-        return 'Múltiples marcas';
-      case 'missingAnswers':
-        return 'Sin respuestas';
-      case 'processorUnavailable':
-        return 'Lector no disponible';
-      default:
-        return reason;
-    }
-  }
-}
-
-class _WelcomeCard extends StatelessWidget {
-  const _WelcomeCard({required this.user});
+class _HomeHeader extends StatelessWidget {
+  const _HomeHeader({required this.user});
 
   final AuthUser? user;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final displayName = user?.fullName.trim() ?? '';
+    final palette = BrandPalette.of(context);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Sesión activa',
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: const Color(0xFF0B6E4F),
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              user?.fullName ?? 'Usuario',
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF0F172A),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              user?.email ?? '',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: const Color(0xFF475569),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
+    return Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(32),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [palette.heroStart, palette.heroEnd],
+        ),
+        border: Border.all(color: palette.primary.withValues(alpha: 0.2)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _Pill(label: user?.organization.name ?? 'Sin organizacion'),
-                _Pill(label: user?.role ?? 'Sin rol'),
+                Text(
+                  displayName.isEmpty ? 'Bienvenido' : 'Hola, $displayName',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    color: palette.textPrimary,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Elige una evaluación para revisar hojas, guardar resultados y seguir con tu jornada.',
+                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                    color: palette.textSecondary,
+                    height: 1.45,
+                  ),
+                ),
               ],
             ),
-          ],
+          ),
+          const SizedBox(width: 14),
+          const EvalioLogo(size: 58, radius: 17),
+        ],
+      ),
+    );
+  }
+}
+
+class _SearchField extends StatelessWidget {
+  const _SearchField({required this.controller});
+
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = BrandPalette.of(context);
+
+    return TextField(
+      controller: controller,
+      style: TextStyle(color: palette.textPrimary),
+      decoration: InputDecoration(
+        hintText: 'Buscar evaluación o curso',
+        hintStyle: TextStyle(color: palette.textMuted),
+        prefixIcon: Icon(Icons.search_rounded, color: palette.textMuted),
+        fillColor: palette.field,
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(22),
+          borderSide: BorderSide(color: palette.border),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(22),
+          borderSide: BorderSide(color: palette.primary, width: 1.4),
         ),
       ),
     );
   }
 }
 
-class _FeatureSection extends StatelessWidget {
-  const _FeatureSection();
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle({required this.title, this.trailing});
 
-  static const _items = <_HomeFeatureItem>[
-    _HomeFeatureItem(
-      title: 'Ingreso seguro',
-      description: 'Accede a tu cuenta y continúa con tus evaluaciones.',
-      icon: Icons.lock_outline,
-    ),
-    _HomeFeatureItem(
-      title: 'Captura guiada',
-      description: 'Usa el escáner asistido para corregir y leer hojas de respuesta.',
-      icon: Icons.document_scanner_outlined,
-    ),
-    _HomeFeatureItem(
-      title: 'Envío de capturas',
-      description: 'Guarda y envía tus capturas para su revisión.',
-      icon: Icons.document_scanner_outlined,
-    ),
-  ];
+  final String title;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final palette = BrandPalette.of(context);
+    final trailingWidgets = trailing == null
+        ? const <Widget>[]
+        : <Widget>[trailing!];
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Row(
       children: [
-        Text(
-          'Qué puedes hacer',
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: const Color(0xFF0F172A),
-          ),
-        ),
-        const SizedBox(height: 12),
-        ..._items.map(
-          (item) => Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Card(
-              child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 8,
-                ),
-                leading: CircleAvatar(
-                  backgroundColor: const Color(0xFFE0F2EC),
-                  foregroundColor: const Color(0xFF0B6E4F),
-                  child: Icon(item.icon),
-                ),
-                title: Text(
-                  item.title,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                subtitle: Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    item.description,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: const Color(0xFF475569),
-                      height: 1.45,
-                    ),
-                  ),
-                ),
-              ),
+        Expanded(
+          child: Text(
+            title.toUpperCase(),
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              color: palette.primarySoftText,
+              letterSpacing: 1.4,
+              fontWeight: FontWeight.w800,
             ),
           ),
         ),
+        ...trailingWidgets,
       ],
     );
   }
 }
 
-class _Pill extends StatelessWidget {
-  const _Pill({
-    required this.label,
-    this.backgroundColor = const Color(0xFFE0F2EC),
-    this.textColor = const Color(0xFF0B6E4F),
+class _ExamListCard extends StatelessWidget {
+  const _ExamListCard({
+    required this.exam,
+    required this.scans,
+    required this.onTap,
   });
 
-  final String label;
-  final Color backgroundColor;
-  final Color textColor;
+  final MobileExam exam;
+  final List<LocalScanRecord> scans;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final palette = BrandPalette.of(context);
+    final completedCount = scans
+        .where(
+          (scan) =>
+              scan.status == LocalScanStatus.reviewed ||
+              scan.status == LocalScanStatus.graded,
+        )
+        .length;
+    final pendingCount = scans
+        .where(
+          (scan) =>
+              scan.status == LocalScanStatus.pending ||
+              scan.status == LocalScanStatus.failed,
+        )
+        .length;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(28),
+        child: Ink(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [palette.card, palette.cardMuted],
+            ),
+            border: Border.all(color: palette.primary.withValues(alpha: 0.16)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          exam.displayTitle,
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(
+                                color: palette.textPrimary,
+                                fontWeight: FontWeight.w800,
+                              ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          exam.subtitle,
+                          style: Theme.of(context).textTheme.bodyLarge
+                              ?.copyWith(
+                                color: palette.textSecondary,
+                                height: 1.4,
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  _ExamStatusPill(label: exam.statusLabel),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  _MiniStat(label: '${scans.length} guardadas'),
+                  _MiniStat(label: '$pendingCount por guardar'),
+                  _MiniStat(label: '$completedCount listas'),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.arrow_forward_rounded,
+                    color: Color(0xFF4C8BF7),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Abrir evaluación',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      color: palette.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniStat extends StatelessWidget {
+  const _MiniStat({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = BrandPalette.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: backgroundColor,
+        color: palette.chipSurface,
         borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: palette.chipBorder),
       ),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-          color: textColor,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: palette.isDark ? const Color(0xFFE2E8F0) : palette.textSecondary,
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -942,14 +499,117 @@ class _Pill extends StatelessWidget {
   }
 }
 
-class _HomeFeatureItem {
-  const _HomeFeatureItem({
-    required this.title,
-    required this.description,
-    required this.icon,
-  });
+class _ExamStatusPill extends StatelessWidget {
+  const _ExamStatusPill({required this.label});
 
-  final String title;
-  final String description;
-  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = BrandPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: palette.success.withValues(alpha: palette.isDark ? 0.16 : 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+          color: palette.success,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+  }
+}
+
+class _LoadingCard extends StatelessWidget {
+  const _LoadingCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = BrandPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        color: palette.card,
+        border: Border.all(color: palette.border),
+      ),
+      child: Center(
+        child: CircularProgressIndicator(color: palette.primary),
+      ),
+    );
+  }
+}
+
+class _ErrorCard extends StatelessWidget {
+  const _ErrorCard({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = BrandPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        color: palette.dangerSurface,
+        border: Border.all(color: palette.danger.withValues(alpha: 0.32)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'No pudimos cargar tus evaluaciones',
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              color: palette.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            message,
+            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+              color: palette.dangerText,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh_rounded),
+            label: const Text('Intentar de nuevo'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptySearchCard extends StatelessWidget {
+  const _EmptySearchCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = BrandPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        color: palette.card,
+        border: Border.all(color: palette.border),
+      ),
+      child: Text(
+        'No encontramos evaluaciones con ese nombre. Prueba con otra palabra o limpia la búsqueda.',
+        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+          color: palette.textSecondary,
+          height: 1.45,
+        ),
+      ),
+    );
+  }
 }

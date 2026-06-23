@@ -5,6 +5,7 @@ import android.util.Log
 import org.opencv.android.Utils
 import org.opencv.core.*
 import org.opencv.imgproc.Imgproc
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sqrt
@@ -17,25 +18,35 @@ fun processPicture(previewFrame: Mat): Corners? {
 }
 
 fun cropPicture(picture: Mat, pts: List<Point>): Mat {
+    if (pts.size < 4) {
+        throw IllegalArgumentException("Se necesitan 4 puntos para recortar la hoja.")
+    }
 
-    pts.forEach { Log.i(TAG, "point: $it") }
-    val tl = pts[0]
-    val tr = pts[1]
-    val br = pts[2]
-    val bl = pts[3]
+    val orderedPoints = sortPoints(pts.take(4))
+        .map { clampPoint(it, picture.size()) }
+
+    orderedPoints.forEach { Log.i(TAG, "crop point: $it") }
+    if (!isValidQuadrilateral(orderedPoints, picture.size())) {
+        throw IllegalArgumentException("Los puntos seleccionados no forman una hoja válida.")
+    }
+
+    val tl = orderedPoints[0]
+    val tr = orderedPoints[1]
+    val br = orderedPoints[2]
+    val bl = orderedPoints[3]
 
     val widthA = sqrt((br.x - bl.x).pow(2.0) + (br.y - bl.y).pow(2.0))
     val widthB = sqrt((tr.x - tl.x).pow(2.0) + (tr.y - tl.y).pow(2.0))
 
     val dw = max(widthA, widthB)
-    val maxWidth = java.lang.Double.valueOf(dw).toInt()
+    val maxWidth = max(1, java.lang.Double.valueOf(dw).toInt())
 
 
     val heightA = sqrt((tr.x - br.x).pow(2.0) + (tr.y - br.y).pow(2.0))
     val heightB = sqrt((tl.x - bl.x).pow(2.0) + (tl.y - bl.y).pow(2.0))
 
     val dh = max(heightA, heightB)
-    val maxHeight = java.lang.Double.valueOf(dh).toInt()
+    val maxHeight = max(1, java.lang.Double.valueOf(dh).toInt())
 
     val croppedPic = Mat(maxHeight, maxWidth, CvType.CV_8UC4)
 
@@ -53,6 +64,47 @@ fun cropPicture(picture: Mat, pts: List<Point>): Mat {
     dstMat.release()
     Log.i(TAG, "crop finish")
     return croppedPic
+}
+
+private fun clampPoint(point: Point, size: Size): Point {
+    return Point(
+        point.x.coerceIn(0.0, max(0.0, size.width - 1.0)),
+        point.y.coerceIn(0.0, max(0.0, size.height - 1.0))
+    )
+}
+
+private fun isValidQuadrilateral(points: List<Point>, size: Size): Boolean {
+    if (points.size != 4) {
+        return false
+    }
+
+    val area = quadrilateralArea(points)
+    val minArea = size.width * size.height * 0.02
+    if (area < minArea) {
+        return false
+    }
+
+    val tl = points[0]
+    val tr = points[1]
+    val br = points[2]
+    val bl = points[3]
+    val minWidth = max(distance(tl, tr), distance(bl, br))
+    val minHeight = max(distance(tl, bl), distance(tr, br))
+    return minWidth >= 64.0 && minHeight >= 64.0
+}
+
+private fun quadrilateralArea(points: List<Point>): Double {
+    var sum = 0.0
+    for (index in points.indices) {
+        val current = points[index]
+        val next = points[(index + 1) % points.size]
+        sum += current.x * next.y - next.x * current.y
+    }
+    return abs(sum) / 2.0
+}
+
+private fun distance(a: Point, b: Point): Double {
+    return sqrt((a.x - b.x).pow(2.0) + (a.y - b.y).pow(2.0))
 }
 
 fun enhancePicture(src: Bitmap?): Bitmap {

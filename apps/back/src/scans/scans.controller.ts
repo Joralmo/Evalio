@@ -6,11 +6,13 @@ import {
   Param,
   Post,
   Query,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
@@ -54,6 +56,23 @@ export class ScansController {
     @Param('id') id: string,
   ): Promise<ScanResponse> {
     return this.scansService.findOne(user.organizationId, id);
+  }
+
+  @Get(':id/image')
+  async findImage(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Res() response: Response,
+  ): Promise<void> {
+    const image = await this.scansService.findImage(user.organizationId, id);
+
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.setHeader('Content-Type', image.mimeType);
+    response.setHeader(
+      'Content-Disposition',
+      `inline; filename="${sanitizeHeaderFilename(image.fileName)}"`,
+    );
+    response.send(image.buffer);
   }
 
   @Get(':id/review-history')
@@ -102,4 +121,8 @@ export class ScansController {
       uploadedFile,
     );
   }
+}
+
+function sanitizeHeaderFilename(fileName: string): string {
+  return fileName.replace(/["\r\n]/g, '_');
 }

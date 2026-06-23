@@ -31,19 +31,19 @@ extension LocalScanStatusX on LocalScanStatus {
   String get label {
     switch (this) {
       case LocalScanStatus.pending:
-        return 'Listo para enviar';
+        return 'Pendiente';
       case LocalScanStatus.uploaded:
-        return 'Subido';
+        return 'Guardado';
       case LocalScanStatus.processing:
-        return 'Procesando';
+        return 'En revisión';
       case LocalScanStatus.needsReview:
-        return 'Necesita revisión';
+        return 'Por revisar';
       case LocalScanStatus.reviewed:
-        return 'Revisado';
+        return 'Listo';
       case LocalScanStatus.graded:
         return 'Calificado';
       case LocalScanStatus.failed:
-        return 'Fallido';
+        return 'No se pudo guardar';
     }
   }
 
@@ -90,7 +90,7 @@ extension LocalScanCaptureMethodX on LocalScanCaptureMethod {
       case LocalScanCaptureMethod.manualCamera:
         return 'Captura manual';
       case LocalScanCaptureMethod.assistedDocumentScanner:
-        return 'Escáner asistido';
+        return 'Cámara guiada';
     }
   }
 
@@ -262,7 +262,9 @@ class LocalOmrResult {
     this.recognizedExamSheetId,
     this.recognizedStudentCode,
     this.recognizedStudentName,
+    this.normalizedPreviewPath,
     this.failureMessage,
+    this.manuallyEditedQuestions = const <int>[],
   });
 
   factory LocalOmrResult.fromJson(Map<String, dynamic> json) {
@@ -303,7 +305,15 @@ class LocalOmrResult {
       recognizedExamSheetId: json['recognizedExamSheetId'] as String?,
       recognizedStudentCode: json['recognizedStudentCode'] as String?,
       recognizedStudentName: json['recognizedStudentName'] as String?,
+      normalizedPreviewPath: json['normalizedPreviewPath'] as String?,
       failureMessage: json['failureMessage'] as String?,
+      manuallyEditedQuestions: json['manuallyEditedQuestions'] is List
+          ? (json['manuallyEditedQuestions'] as List)
+                .whereType<num>()
+                .map((value) => value.toInt())
+                .where((value) => value > 0)
+                .toList()
+          : const <int>[],
     );
   }
 
@@ -328,7 +338,94 @@ class LocalOmrResult {
   final String? recognizedExamSheetId;
   final String? recognizedStudentCode;
   final String? recognizedStudentName;
+  final String? normalizedPreviewPath;
   final String? failureMessage;
+  final List<int> manuallyEditedQuestions;
+
+  int get manualOverrideCount => manuallyEditedQuestions.length;
+
+  bool get hasManualOverrides => manuallyEditedQuestions.isNotEmpty;
+
+  LocalOmrResult copyWith({
+    int? totalQuestions,
+    String? processingVersion,
+    String? processedAt,
+    int? detectedCount,
+    int? blankCount,
+    int? ambiguousCount,
+    int? multipleCount,
+    bool? requiresManualReview,
+    bool? isReliableForGrading,
+    List<String>? reviewReasons,
+    List<LocalOmrAnswer>? answers,
+    List<LocalOmrOverlayMark>? overlayMarks,
+    double? score,
+    bool clearScore = false,
+    double? maxScore,
+    bool clearMaxScore = false,
+    int? correctCount,
+    bool clearCorrectCount = false,
+    int? incorrectCount,
+    bool clearIncorrectCount = false,
+    double? identityConfidence,
+    String? recognizedSheetCode,
+    bool clearRecognizedSheetCode = false,
+    String? recognizedExamSheetId,
+    bool clearRecognizedExamSheetId = false,
+    String? recognizedStudentCode,
+    bool clearRecognizedStudentCode = false,
+    String? recognizedStudentName,
+    bool clearRecognizedStudentName = false,
+    String? normalizedPreviewPath,
+    bool clearNormalizedPreviewPath = false,
+    String? failureMessage,
+    bool clearFailureMessage = false,
+    List<int>? manuallyEditedQuestions,
+  }) {
+    return LocalOmrResult(
+      totalQuestions: totalQuestions ?? this.totalQuestions,
+      processingVersion: processingVersion ?? this.processingVersion,
+      processedAt: processedAt ?? this.processedAt,
+      detectedCount: detectedCount ?? this.detectedCount,
+      blankCount: blankCount ?? this.blankCount,
+      ambiguousCount: ambiguousCount ?? this.ambiguousCount,
+      multipleCount: multipleCount ?? this.multipleCount,
+      requiresManualReview: requiresManualReview ?? this.requiresManualReview,
+      isReliableForGrading: isReliableForGrading ?? this.isReliableForGrading,
+      reviewReasons: reviewReasons ?? this.reviewReasons,
+      answers: answers ?? this.answers,
+      overlayMarks: overlayMarks ?? this.overlayMarks,
+      score: clearScore ? null : (score ?? this.score),
+      maxScore: clearMaxScore ? null : (maxScore ?? this.maxScore),
+      correctCount: clearCorrectCount
+          ? null
+          : (correctCount ?? this.correctCount),
+      incorrectCount: clearIncorrectCount
+          ? null
+          : (incorrectCount ?? this.incorrectCount),
+      identityConfidence: identityConfidence ?? this.identityConfidence,
+      recognizedSheetCode: clearRecognizedSheetCode
+          ? null
+          : (recognizedSheetCode ?? this.recognizedSheetCode),
+      recognizedExamSheetId: clearRecognizedExamSheetId
+          ? null
+          : (recognizedExamSheetId ?? this.recognizedExamSheetId),
+      recognizedStudentCode: clearRecognizedStudentCode
+          ? null
+          : (recognizedStudentCode ?? this.recognizedStudentCode),
+      recognizedStudentName: clearRecognizedStudentName
+          ? null
+          : (recognizedStudentName ?? this.recognizedStudentName),
+      normalizedPreviewPath: clearNormalizedPreviewPath
+          ? null
+          : (normalizedPreviewPath ?? this.normalizedPreviewPath),
+      failureMessage: clearFailureMessage
+          ? null
+          : (failureMessage ?? this.failureMessage),
+      manuallyEditedQuestions:
+          manuallyEditedQuestions ?? this.manuallyEditedQuestions,
+    );
+  }
 
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
@@ -353,7 +450,9 @@ class LocalOmrResult {
       'recognizedExamSheetId': recognizedExamSheetId,
       'recognizedStudentCode': recognizedStudentCode,
       'recognizedStudentName': recognizedStudentName,
+      'normalizedPreviewPath': normalizedPreviewPath,
       'failureMessage': failureMessage,
+      'manuallyEditedQuestions': manuallyEditedQuestions,
     };
   }
 }
@@ -424,6 +523,26 @@ class LocalOmrAnswer {
   final bool? isCorrect;
 
   bool get isFilled => state == 'filled' && selectedOption != null;
+
+  LocalOmrAnswer copyWith({
+    int? questionNumber,
+    String? state,
+    double? confidence,
+    String? selectedOption,
+    bool clearSelectedOption = false,
+    bool? isCorrect,
+    bool clearIsCorrect = false,
+  }) {
+    return LocalOmrAnswer(
+      questionNumber: questionNumber ?? this.questionNumber,
+      state: state ?? this.state,
+      confidence: confidence ?? this.confidence,
+      selectedOption: clearSelectedOption
+          ? null
+          : (selectedOption ?? this.selectedOption),
+      isCorrect: clearIsCorrect ? null : (isCorrect ?? this.isCorrect),
+    );
+  }
 
   Map<String, dynamic> toJson() {
     return <String, dynamic>{

@@ -1,42 +1,50 @@
 import 'package:flutter/material.dart';
 
+import 'brand_palette.dart';
+
 class AppTheme {
   const AppTheme._();
 
   static ThemeData light() {
+    final palette = BrandPalette.light;
     final colorScheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF0B6E4F),
+      seedColor: palette.primary,
       brightness: Brightness.light,
+    ).copyWith(
+      primary: palette.primary,
+      secondary: palette.success,
+      surface: palette.card,
+      error: palette.danger,
     );
 
     return ThemeData(
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: const Color(0xFFF4F1E8),
+      scaffoldBackgroundColor: palette.backgroundTop,
       useMaterial3: true,
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
-        foregroundColor: Color(0xFF0F172A),
+        foregroundColor: palette.textPrimary,
         elevation: 0,
         centerTitle: false,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white,
+        fillColor: palette.field,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
-          borderSide: const BorderSide(color: Color(0xFFD6DCE5)),
+          borderSide: BorderSide(color: palette.border),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
-          borderSide: const BorderSide(color: Color(0xFFD6DCE5)),
+          borderSide: BorderSide(color: palette.border),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
-          borderSide: const BorderSide(color: Color(0xFF0B6E4F), width: 1.5),
+          borderSide: BorderSide(color: palette.primary, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
-          borderSide: const BorderSide(color: Color(0xFFDC2626)),
+          borderSide: BorderSide(color: palette.danger),
         ),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 18,
@@ -44,12 +52,79 @@ class AppTheme {
         ),
       ),
       cardTheme: CardThemeData(
-        color: Colors.white,
+        color: palette.card,
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(28),
-          side: const BorderSide(color: Color(0xFFE2E8F0)),
+          side: BorderSide(color: palette.border),
         ),
+      ),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: palette.primary,
+        selectionColor: palette.primary.withValues(alpha: 0.22),
+        selectionHandleColor: palette.primary,
+      ),
+    );
+  }
+
+  static ThemeData dark() {
+    final palette = BrandPalette.dark;
+    final colorScheme = ColorScheme.fromSeed(
+      seedColor: palette.primary,
+      brightness: Brightness.dark,
+    ).copyWith(
+      primary: palette.primary,
+      secondary: palette.success,
+      surface: palette.card,
+      error: palette.danger,
+    );
+
+    return ThemeData(
+      colorScheme: colorScheme,
+      scaffoldBackgroundColor: palette.backgroundTop,
+      useMaterial3: true,
+      appBarTheme: AppBarTheme(
+        backgroundColor: Colors.transparent,
+        foregroundColor: palette.textPrimary,
+        elevation: 0,
+        centerTitle: false,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: palette.field,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: palette.border),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: palette.border),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: palette.primary, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: palette.danger),
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 18,
+          vertical: 16,
+        ),
+      ),
+      cardTheme: CardThemeData(
+        color: palette.card,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(28),
+          side: BorderSide(color: palette.border),
+        ),
+      ),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: palette.primary,
+        selectionColor: palette.primary.withValues(alpha: 0.22),
+        selectionHandleColor: palette.primary,
       ),
     );
   }

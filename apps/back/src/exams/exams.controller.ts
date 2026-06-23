@@ -5,6 +5,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Res,
   StreamableFile,
   Put,
@@ -98,10 +99,12 @@ export class ExamsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Res({ passthrough: true }) response: Response,
+    @Query('sheetIdentifierFormat') sheetIdentifierFormat?: 'barcode' | 'qr',
   ): Promise<StreamableFile> {
     const pdf = await this.examsService.downloadSheetsPdf(
       user.organizationId,
       id,
+      sheetIdentifierFormat,
     );
 
     response.setHeader('Content-Type', 'application/pdf');

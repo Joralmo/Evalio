@@ -2,24 +2,11 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { resolve } from 'node:path';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const configService = app.get(ConfigService);
-
-  const storageProvider = configService.get<string>('storage.provider');
-  const localStorageBasePath =
-    configService.get<string>('storage.localBasePath') ?? 'uploads';
-
-  if (storageProvider === 'local') {
-    const normalizedPrefix = localStorageBasePath.replace(/^\/+|\/+$/g, '');
-
-    app.useStaticAssets(resolve(process.cwd(), localStorageBasePath), {
-      prefix: `/${normalizedPrefix}/`,
-    });
-  }
 
   app.useGlobalPipes(
     new ValidationPipe({

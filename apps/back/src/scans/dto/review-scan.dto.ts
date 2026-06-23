@@ -31,7 +31,7 @@ export class ReviewScanAnswerDto {
 
   @IsOptional()
   @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsNumber()
   @Min(0)
   confidence?: number;
 }

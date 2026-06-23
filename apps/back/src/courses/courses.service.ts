@@ -146,9 +146,7 @@ export class CoursesService {
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === 'P2002'
     ) {
-      throw new ConflictException(
-        'Ya existe un curso con ese código.',
-      );
+      throw new ConflictException('Ya existe un curso con ese código.');
     }
 
     throw error;

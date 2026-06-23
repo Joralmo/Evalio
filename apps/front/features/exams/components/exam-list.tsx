@@ -1,4 +1,8 @@
 import type { ExamItem } from "@/features/exams/exams.types";
+import {
+  getExamTypeLabel,
+  getSimulacroTemplateLabel,
+} from "@/features/exams/exam-form.utils";
 
 interface ExamListProps {
   exams: ExamItem[];
@@ -30,8 +34,7 @@ export function ExamList({
             Configuración del examen
           </h2>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            Administra el titulo, curso, cantidad de preguntas, opciones y
-            estado de cada examen.
+            Administra el curso, el formato y la estructura de cada evaluación.
           </p>
         </div>
 
@@ -85,7 +88,8 @@ export function ExamList({
             Todavía no hay exámenes creados.
           </p>
           <p className="mt-2 text-sm leading-6 text-slate-600">
-            Crea el primer examen para preparar respuestas y hojas.
+            Crea el primer examen o simulacro para empezar a organizar tus
+            evaluaciones.
           </p>
         </div>
       ) : null}
@@ -116,8 +120,7 @@ export function ExamList({
                       {exam.course.name} ({exam.course.code})
                     </p>
                     <p className="mt-3 text-sm text-slate-600">
-                      {exam.totalQuestions} preguntas / {exam.optionsCount}{" "}
-                      opciones
+                      {getExamSummary(exam)}
                     </p>
                     <p className="mt-1 text-sm text-slate-500">
                       Creado por {exam.createdByUser.fullName}
@@ -125,6 +128,9 @@ export function ExamList({
                   </div>
 
                   <div className="flex flex-col items-start gap-3 lg:items-end">
+                    <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-600">
+                      {getExamTypeLabel(exam.type)}
+                    </span>
                     <span
                       className={[
                         "rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em]",
@@ -186,4 +192,12 @@ function formatDate(value: string): string {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value));
+}
+
+function getExamSummary(exam: ExamItem): string {
+  if (exam.type === "SIMULACRO_ICFES" && exam.sessionConfig) {
+    return `${getSimulacroTemplateLabel(exam.templateType)} / ${exam.sessionConfig.sessions.length} sesiones / ${exam.sessionConfig.subjects.length} materias / ${exam.totalQuestions} preguntas / rango A-${String.fromCharCode(64 + exam.optionsCount)}`;
+  }
+
+  return `${exam.totalQuestions} preguntas / ${exam.optionsCount} opciones`;
 }

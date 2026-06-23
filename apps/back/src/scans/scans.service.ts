@@ -6,17 +6,24 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { extname, resolve } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { basename, extname, resolve } from 'node:path';
 import {
   AnswerOption,
   ExamSheetStatus,
+  ExamTemplateType,
+  ExamType,
   Prisma,
   ReviewActionType,
   ScanAnswerStatus,
   ScanStatus,
 } from '@prisma/client';
 import type { ExamAnswerKeyEntryItem } from '../exams/exams.types';
+import {
+  type NormalizedExamDefinition,
+  getAllowedOptionsForQuestion,
+  normalizeExamDefinition,
+} from '../exams/exam-configuration';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { CreateScanDto } from './dto/create-scan.dto';
@@ -38,6 +45,12 @@ interface UploadedScanFile {
   originalname: string;
   mimetype: string;
   size: number;
+}
+
+interface ScanImageFile {
+  buffer: Buffer;
+  fileName: string;
+  mimeType: string;
 }
 
 interface NormalizedReviewAnswer {
@@ -117,7 +130,9 @@ export class ScansService {
 
     if (existingScan) {
       if (existingScan.exam.organizationId !== organizationId) {
-        throw new ConflictException('Ya existe una captura con este identificador.');
+        throw new ConflictException(
+          'Ya existe una captura con este identificador.',
+        );
       }
 
       return {
@@ -184,6 +199,62 @@ export class ScansService {
     };
   }
 
+  async findImage(
+    organizationId: string,
+    scanId: string,
+  ): Promise<ScanImageFile> {
+    const scan = await this.prisma.scan.findUnique({
+      where: {
+        id: scanId,
+      },
+      select: {
+        imageUrl: true,
+        originalFileName: true,
+        originalMimeType: true,
+        exam: {
+          select: {
+            organizationId: true,
+          },
+        },
+      },
+    });
+
+    if (
+      !scan ||
+      scan.exam.organizationId !== organizationId ||
+      !scan.imageUrl
+    ) {
+      throw new NotFoundException('No encontramos la imagen de esta captura.');
+    }
+
+    const storageProvider =
+      this.configService.get<string>('storage.provider') ?? 'local';
+
+    if (storageProvider !== 'local') {
+      throw new InternalServerErrorException(
+        'El almacenamiento configurado no está disponible en este entorno.',
+      );
+    }
+
+    const localBasePath =
+      this.configService.get<string>('storage.localBasePath') ?? 'uploads';
+    const uploadsDirectory = resolve(process.cwd(), localBasePath, 'scans');
+    const persistedFileName = basename(scan.imageUrl);
+    const absolutePath = resolve(uploadsDirectory, persistedFileName);
+
+    try {
+      const buffer = await readFile(absolutePath);
+
+      return {
+        buffer,
+        fileName: scan.originalFileName ?? persistedFileName,
+        mimeType: scan.originalMimeType ?? 'application/octet-stream',
+      };
+    } catch {
+      throw new NotFoundException('No encontramos la imagen de esta captura.');
+    }
+  }
+
   async findByExam(
     organizationId: string,
     examId?: string,
@@ -247,8 +318,11 @@ export class ScansService {
               id: true,
               organizationId: true,
               courseId: true,
+              type: true,
+              templateType: true,
               questionCount: true,
               optionCount: true,
+              sessionConfig: true,
               answerKey: true,
             },
           },
@@ -276,12 +350,12 @@ export class ScansService {
         );
       }
 
+      const examDefinition = this.parseExamDefinitionOrThrow(scan.exam);
       const answerKeyEntries = this.parseStoredAnswerKeyEntries(
         scan.exam.answerKey.answers,
       );
       const normalizedAnswers = this.validateAndNormalizeReviewAnswers(
-        scan.exam.questionCount,
-        scan.exam.optionCount,
+        examDefinition,
         reviewScanDto.answers,
       );
       const targetSheet = await this.resolveExamSheetForReview(
@@ -732,10 +806,7 @@ export class ScansService {
       normalizedFileName,
     );
 
-    if (
-      !normalizedMimeType.startsWith('image/') &&
-      !hasImageExtension
-    ) {
+    if (!normalizedMimeType.startsWith('image/') && !hasImageExtension) {
       throw new BadRequestException('El archivo debe ser una imagen.');
     }
   }
@@ -751,7 +822,9 @@ export class ScansService {
     const parsedDate = new Date(rawDate);
 
     if (Number.isNaN(parsedDate.getTime())) {
-      throw new BadRequestException(`La fecha indicada en ${fieldName} no es válida.`);
+      throw new BadRequestException(
+        `La fecha indicada en ${fieldName} no es válida.`,
+      );
     }
 
     return parsedDate;
@@ -926,20 +999,45 @@ export class ScansService {
     };
   }
 
+  private parseExamDefinitionOrThrow(exam: {
+    id: string;
+    type: ExamType;
+    templateType: ExamTemplateType;
+    questionCount: number;
+    optionCount: number;
+    sessionConfig: Prisma.JsonValue | null;
+  }): NormalizedExamDefinition {
+    try {
+      return normalizeExamDefinition({
+        type: exam.type,
+        templateType: exam.templateType,
+        totalQuestions: exam.questionCount,
+        optionsCount: exam.optionCount,
+        sessionConfig: exam.sessionConfig,
+      });
+    } catch (error) {
+      if (error instanceof BadRequestException) {
+        throw new InternalServerErrorException(
+          `El examen ${exam.id} tiene una configuración inválida en la base de datos.`,
+        );
+      }
+
+      throw error;
+    }
+  }
+
   private validateAndNormalizeReviewAnswers(
-    totalQuestions: number,
-    optionsCount: number,
+    examDefinition: NormalizedExamDefinition,
     answers: ReviewScanDto['answers'],
   ): NormalizedReviewAnswer[] {
-    if (answers.length !== totalQuestions) {
+    if (answers.length !== examDefinition.totalQuestions) {
       throw new BadRequestException(
-        `Debes registrar exactamente ${totalQuestions} respuestas.`,
+        `Debes registrar exactamente ${examDefinition.totalQuestions} respuestas.`,
       );
     }
 
     const seenQuestions = new Set<number>();
     const duplicateQuestions = new Set<number>();
-    const allowedOptions = this.getAllowedOptions(optionsCount);
 
     const normalizedAnswers = answers.map((answer) => {
       if (seenQuestions.has(answer.questionNumber)) {
@@ -948,18 +1046,26 @@ export class ScansService {
         seenQuestions.add(answer.questionNumber);
       }
 
-      if (answer.questionNumber < 1 || answer.questionNumber > totalQuestions) {
+      if (
+        answer.questionNumber < 1 ||
+        answer.questionNumber > examDefinition.totalQuestions
+      ) {
         throw new BadRequestException(
-          `Los números de pregunta deben estar entre 1 y ${totalQuestions}.`,
+          `Los números de pregunta deben estar entre 1 y ${examDefinition.totalQuestions}.`,
         );
       }
+
+      const allowedOptions = getAllowedOptionsForQuestion(
+        examDefinition,
+        answer.questionNumber,
+      );
 
       if (
         answer.markedOption !== undefined &&
         !allowedOptions.includes(answer.markedOption)
       ) {
         throw new BadRequestException(
-          `La pregunta ${answer.questionNumber} tiene una opción no válida para este examen.`,
+          `La pregunta ${answer.questionNumber} tiene una opción no válida para este bloque (${allowedOptions.join(', ')}).`,
         );
       }
 
@@ -1099,18 +1205,6 @@ export class ScansService {
       blankCount,
       finalAnswers,
     };
-  }
-
-  private getAllowedOptions(optionsCount: number): AnswerOption[] {
-    const allowedOptions: AnswerOption[] = [
-      AnswerOption.A,
-      AnswerOption.B,
-      AnswerOption.C,
-      AnswerOption.D,
-      AnswerOption.E,
-    ];
-
-    return allowedOptions.slice(0, optionsCount);
   }
 
   private async persistUploadedFile(
@@ -1257,8 +1351,11 @@ export class ScansService {
       ...baseItem,
       exam: {
         ...baseItem.exam,
+        type: scan.exam.type,
+        templateType: scan.exam.templateType,
         totalQuestions: scan.exam.questionCount,
         optionsCount: scan.exam.optionCount,
+        sessionConfig: scan.exam.sessionConfig,
       },
       answers: scan.scanAnswers.map((answer) => ({
         questionNumber: answer.questionNumber,

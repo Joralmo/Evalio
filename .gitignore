@@ -26,6 +26,8 @@ coverage/
 build/
 apps/mobile/android/local.properties
 apps/back/uploads/
+apps/back/generated/
+apps/omr-vision-service/debug/
 
 # Generated caches
 .turbo/

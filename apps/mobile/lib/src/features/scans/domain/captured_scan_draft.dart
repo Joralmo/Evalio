@@ -17,7 +17,7 @@ extension CapturedScanMethodX on CapturedScanMethod {
       case CapturedScanMethod.manualCamera:
         return 'Captura manual';
       case CapturedScanMethod.assistedDocumentScanner:
-        return 'Escáner asistido';
+        return 'Cámara guiada';
     }
   }
 

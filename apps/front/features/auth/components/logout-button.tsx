@@ -27,7 +27,12 @@ export function LogoutButton() {
       type="button"
       onClick={handleLogout}
       disabled={isPending}
-      className="inline-flex items-center justify-center rounded-full border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-950 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-60"
+      className="inline-flex items-center justify-center rounded-full border px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-60"
+      style={{
+        borderColor: "var(--border)",
+        color: "var(--foreground)",
+        backgroundColor: "transparent",
+      }}
     >
       {isPending ? "Saliendo..." : "Cerrar sesión"}
     </button>

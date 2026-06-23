@@ -86,13 +86,15 @@ Notas:
 
 Archivos usados por Flutter:
 
-- [`apps/mobile/.env.local`](/Volumes/JoralmoProSSD500/Documents/Proyectos/Evalio/apps/mobile/.env.local)
-- [`apps/mobile/.env.prod`](/Volumes/JoralmoProSSD500/Documents/Proyectos/Evalio/apps/mobile/.env.prod)
+- `apps/mobile/.env.local` para desarrollo local. No se versiona.
+- [`apps/mobile/.env.prod`](/Volumes/JoralmoProSSD500/Documents/Proyectos/Evalio/apps/mobile/.env.prod) para endpoints públicos de producción.
 
 Variables:
 
 - `APP_ENV`
 - `API_BASE_URL`
+- `OMR_SERVICE_BASE_URL`
+- `FORCE_RAW_OMR_ANALYSIS`
 
 Para emulador Android local, usa `http://10.0.2.2:3001/api`.
 
@@ -140,13 +142,14 @@ pnpm run prisma:migrate
 ### 6. Crear usuario de prueba opcional
 
 ```bash
+EVALIO_SEED_EMAIL=<correo> \
+EVALIO_SEED_PASSWORD=<clave-temporal> \
 pnpm --dir apps/back run seed:temp-user
 ```
 
-Usuario temporal:
-
-- email: `joralmopro@gmail.com`
-- clave: `JoralmoPro`
+No guardes credenciales reales en el repositorio. Define `EVALIO_SEED_EMAIL`
+y `EVALIO_SEED_PASSWORD` solo en tu shell local o en el gestor de variables del
+entorno correspondiente.
 
 ### 7. Correr front y back
 

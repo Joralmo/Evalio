@@ -1,0 +1,153 @@
+{
+  "modelType": "bubble_fill_classifier",
+  "version": "bubble-fill-gaussian/v1",
+  "featureNames": [
+    "score",
+    "core_dark_ratio",
+    "inner_dark_ratio",
+    "center_darkness",
+    "ring_dark_ratio",
+    "halo_dark_ratio",
+    "raw_inner_darkness",
+    "template_is_standard",
+    "template_is_simulacro_v1",
+    "template_is_simulacro_v2"
+  ],
+  "classOrder": [
+    "empty",
+    "filled",
+    "uncertain"
+  ],
+  "featureMean": [
+    0.60299051,
+    0.1982464,
+    0.1982464,
+    0.16000031,
+    0.04665359,
+    2.082e-05,
+    0.23315017,
+    0.0,
+    0.0,
+    1.0
+  ],
+  "featureStd": [
+    1.18258417,
+    0.39860719,
+    0.39860719,
+    0.32271984,
+    0.09559055,
+    0.00082875,
+    0.31858942,
+    1e-06,
+    1e-06,
+    1e-06
+  ],
+  "classStats": {
+    "empty": {
+      "count": 285296,
+      "mean": [
+        -0.49641693,
+        -0.49855354,
+        -0.49855354,
+        -0.49452186,
+        -0.48620567,
+        -0.0250397,
+        -0.48791403,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "variance": [
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.05
+      ],
+      "prior": 0.8017536
+    },
+    "filled": {
+      "count": 67696,
+      "mean": [
+        2.00871372,
+        2.00995469,
+        2.00995469,
+        2.00562406,
+        1.97458863,
+        0.10097504,
+        1.97139537,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "variance": [
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.17788474,
+        5.06930923,
+        0.05,
+        0.05,
+        0.05,
+        0.05
+      ],
+      "prior": 0.19024281
+    },
+    "uncertain": {
+      "count": 2848,
+      "mean": [
+        2.00145769,
+        2.01136971,
+        2.01136971,
+        1.99219692,
+        1.95773518,
+        0.11778815,
+        1.970801,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "variance": [
+        0.05,
+        0.05,
+        0.05,
+        0.05,
+        0.16678037,
+        4.23673344,
+        0.05,
+        0.05,
+        0.05,
+        0.05
+      ],
+      "prior": 0.0080036
+    }
+  },
+  "trainingSummary": {
+    "manifests": [
+      "/Volumes/JoralmoProSSD500/Documents/Proyectos/Evalio/apps/omr-vision-service/data/synthetic-simulacro-v2/manifest.json"
+    ],
+    "imageMode": "all",
+    "sourceSummaries": [
+      {
+        "source": "synthetic_manifest",
+        "imageMode": "all",
+        "templateCounts": {
+          "SIMULACRO_ICFES_V2_VERTICAL": 320
+        },
+        "classCounts": {
+          "filled": 67696,
+          "empty": 285296,
+          "uncertain": 2848
+        },
+        "sampleCount": 355840
+      }
+    ],
+    "sampleCount": 355840
+  }
+}
